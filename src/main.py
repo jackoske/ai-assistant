@@ -19,6 +19,7 @@ from src.llm.router import LLMRouter
 from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
 from src.memory.summarizer import ConversationSummarizer
+from src.scheduler.engine import TaskScheduler
 from src.scoring.difficulty import DifficultyScorer
 
 # Configure logging
@@ -79,6 +80,9 @@ async def main() -> None:
     else:
         logger.warning("Ollama unavailable — tool embeddings skipped, using all tools in prompts")
 
+    # Initialize scheduler
+    scheduler = TaskScheduler(db)
+
     # Initialize bot
     bot = Bot(
         token=settings.telegram_token,
@@ -95,6 +99,7 @@ async def main() -> None:
     dp["scorer"] = scorer
     dp["tool_registry"] = tool_registry
     dp["embed_fn"] = ollama.embed
+    dp["scheduler"] = scheduler
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
@@ -113,11 +118,16 @@ async def main() -> None:
     ]:
         path.mkdir(parents=True, exist_ok=True)
 
+    # Start scheduler with bot reference
+    scheduler.bot = bot
+    await scheduler.start()
+
     logger.info("Bot initialized. Starting polling...")
 
     try:
         await dp.start_polling(bot, allowed_updates=["message"])
     finally:
+        await scheduler.stop()
         await llm_router.close()
         await bot.session.close()
         await db.close()

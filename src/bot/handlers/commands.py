@@ -6,6 +6,7 @@ from aiogram.types import Message
 
 from src.bot.access_control import AccessControlManager
 from src.memory.conversation import ConversationManager
+from src.scheduler.engine import TaskScheduler
 
 router = Router(name="commands")
 
@@ -118,6 +119,141 @@ async def cmd_stats(
     lines.append(f"\n*Total*: {total_requests} requests, {total_tokens} tokens")
 
     await message.answer("\n".join(lines), parse_mode="Markdown")
+
+
+# Scheduler commands
+
+
+@router.message(Command("remind"))
+async def cmd_remind(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    scheduler: TaskScheduler | None = None,
+) -> None:
+    """Handle /remind <time> <description> — set a reminder."""
+    tg_user = message.from_user
+    if not tg_user:
+        return
+
+    if not scheduler:
+        await message.answer("Scheduler not available.")
+        return
+
+    # Parse: /remind <time_expr> <description>
+    # e.g. /remind in 30 minutes Buy groceries
+    #      /remind daily Check email
+    text = message.text or ""
+    parts = text.split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer(
+            "Usage: /remind <time> <description>\n\n"
+            "Examples:\n"
+            "  /remind in 30 minutes Buy groceries\n"
+            "  /remind tomorrow at 3pm Team meeting\n"
+            "  /remind daily Check email\n"
+            "  /remind 2h Review PR"
+        )
+        return
+
+    reminder_text = parts[1].strip()
+
+    # Try to split time expression from description
+    # Strategy: try progressively longer prefixes as time expressions
+    time_expr = None
+    description = None
+    words = reminder_text.split()
+
+    for i in range(min(len(words), 6), 0, -1):
+        candidate_time = " ".join(words[:i])
+        candidate_desc = " ".join(words[i:])
+        try:
+            from src.scheduler.parser import parse_time_expression
+            parse_time_expression(candidate_time)
+            time_expr = candidate_time
+            description = candidate_desc or candidate_time
+            break
+        except ValueError:
+            continue
+
+    if not time_expr:
+        await message.answer("Could not parse the time. Try: 'in 5 minutes', 'tomorrow at 3pm', 'daily', '1h'")
+        return
+
+    if not conv_manager:
+        await message.answer("Cannot create reminder: user system unavailable.")
+        return
+
+    user = await conv_manager.get_or_create_user(
+        telegram_id=tg_user.id,
+        username=tg_user.username,
+        first_name=tg_user.first_name,
+    )
+
+    try:
+        task = await scheduler.add_task(user.id, description, time_expr)
+        time_str = task.next_run_at.strftime("%Y-%m-%d %H:%M")
+        recurring = f" (repeats: {task.schedule_cron})" if task.schedule_cron else ""
+        await message.answer(f"Reminder set for {time_str}{recurring}: {description}")
+    except ValueError as e:
+        await message.answer(f"Error: {e}")
+
+
+@router.message(Command("tasks"))
+async def cmd_tasks(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    scheduler: TaskScheduler | None = None,
+) -> None:
+    """Handle /tasks — list active scheduled tasks."""
+    tg_user = message.from_user
+    if not tg_user or not scheduler or not conv_manager:
+        await message.answer("Scheduler not available.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    tasks = await scheduler.list_tasks(user.id)
+
+    if not tasks:
+        await message.answer("No active tasks or reminders.")
+        return
+
+    lines = ["*Active Tasks:*\n"]
+    for task in tasks:
+        lines.append(f"#{task.id} {task.format_status()}")
+
+    await message.answer("\n".join(lines), parse_mode="Markdown")
+
+
+@router.message(Command("cancel"))
+async def cmd_cancel(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    scheduler: TaskScheduler | None = None,
+) -> None:
+    """Handle /cancel <task_id> — cancel a scheduled task."""
+    tg_user = message.from_user
+    if not tg_user or not scheduler or not conv_manager:
+        await message.answer("Scheduler not available.")
+        return
+
+    args = message.text.split() if message.text else []
+    if len(args) < 2:
+        await message.answer("Usage: /cancel <task\\_id>", parse_mode="Markdown")
+        return
+
+    try:
+        task_id = int(args[1])
+    except ValueError:
+        await message.answer("Invalid task ID.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    cancelled = await scheduler.cancel_task(task_id, user.id)
+
+    if cancelled:
+        await message.answer(f"Task #{task_id} cancelled.")
+    else:
+        await message.answer(f"Task #{task_id} not found or already inactive.")
 
 
 # Admin commands

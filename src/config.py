@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     code_exec_enabled: bool = Field(default=True)
     code_exec_timeout_seconds: float = Field(default=10.0)
 
+    # Scheduler
+    scheduler_enabled: bool = Field(default=True)
+    scheduler_check_interval_seconds: float = Field(default=60.0)
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"
