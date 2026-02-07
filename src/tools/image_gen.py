@@ -54,8 +54,10 @@ async def image_gen(prompt: str) -> str:
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(url, json=payload)
 
+        if resp.status_code == 429:
+            return "Image generation rate limited. Please wait a minute and try again."
         if resp.status_code != 200:
-            return f"Gemini API error: {resp.status_code} {resp.text[:200]}"
+            return f"Image generation failed (HTTP {resp.status_code}). Please try again later."
 
         data = resp.json()
 
@@ -115,7 +117,7 @@ def register():
             name="image_gen",
             description="Generate images from text descriptions via Gemini",
             function=image_gen,
-            triggers=["generate image", "create image", "draw"],
+            triggers=["generate image", "create image", "draw", "imagine", "picture of", "image of"],
             command="imagine",
         )
     )

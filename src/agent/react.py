@@ -78,7 +78,7 @@ class ReactAgent:
 
         # Build the tool-augmented system prompt (with optional workflow hint)
         all_tools = self.tool_registry.list_tools()
-        tool_desc = self.tool_registry.tool_descriptions(all_tools)
+        tool_desc = self.tool_registry.tool_descriptions(all_tools, include_commands=False)
         effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
         react_prompt = system_prompt + build_react_prompt(tool_desc, effective_max, workflow)
 

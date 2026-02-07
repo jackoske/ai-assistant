@@ -169,16 +169,20 @@ class ToolRegistry:
             logger.error(f"Tool {name} execution error: {e}")
             return f"Error executing {name}: {e}"
 
-    def tool_descriptions(self, tools: list["Tool"] | None = None) -> str:
+    def tool_descriptions(
+        self, tools: list["Tool"] | None = None, include_commands: bool = True
+    ) -> str:
         """One-line descriptions for system prompt injection.
 
         Args:
             tools: Specific tools to describe. If None, describes all.
+            include_commands: If True, include /command hints. Set False for ReAct
+                prompts to avoid confusing the LLM into outputting /commands.
         """
         tools = tools or list(self._tools.values())
         lines = []
         for tool in tools:
-            cmd = f" (/{tool.command})" if tool.command else ""
+            cmd = f" (/{tool.command})" if tool.command and include_commands else ""
             lines.append(f"- {tool.name}{cmd}: {tool.description}")
         return "\n".join(lines)
 

@@ -31,6 +31,7 @@ REACT_SUFFIX = (
     "### Rules:\n"
     "- Call ONE tool at a time, then wait for the result.\n"
     "- You MUST use the exact format: [TOOL: name] argument\n"
+    "- Do NOT output /commands like /imagine or /web. Use [TOOL: name] instead.\n"
     "- NEVER make up or simulate tool results. Wait for the real result.\n"
     "- NEVER say a tool is unavailable. All listed tools above are available.\n"
     "- After receiving a tool result, reason about it before calling another tool or answering.\n"
