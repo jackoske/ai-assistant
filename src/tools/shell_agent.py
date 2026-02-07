@@ -111,7 +111,8 @@ async def _translate_nl_to_command(text: str) -> str | None:
         try:
             from src.llm.ollama import OllamaProvider
             _ollama = OllamaProvider()
-        except Exception:
+        except Exception as e:
+            logger.exception(f"Failed to init Ollama: {e}")
             return None
 
     try:
@@ -133,7 +134,7 @@ async def _translate_nl_to_command(text: str) -> str | None:
             return None
         return result
     except Exception as e:
-        logger.debug(f"NL translation failed: {e}")
+        logger.warning(f"NL translation failed: {e}")
         return None
 
 

@@ -2,7 +2,7 @@
 
 import logging
 from typing import List, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, parse_qs, unquote, urlparse
 
 import httpx
 from httpx import RequestError
@@ -127,20 +127,46 @@ def _extract_pairs(sel: Selector) -> List[Tuple[str, str]]:
 
 
 def _clean_link(link: str) -> str:
+    """Extract the real destination URL from a DuckDuckGo redirect link."""
     s = link.strip()
-    if not s or s.endswith("/html/"):
+    if not s:
         return ""
-    if s.startswith(("/html/?", "html/?")):
+
+    # DuckDuckGo wraps results in redirect links like:
+    #   //duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage&rut=...
+    # Extract the actual URL from the 'uddg' parameter.
+    if "duckduckgo.com/l/" in s or "uddg=" in s:
+        try:
+            parsed = urlparse(s if "://" in s else "https:" + s)
+            params = parse_qs(parsed.query)
+            uddg = params.get("uddg", [None])[0]
+            if uddg:
+                s = unquote(uddg)
+            else:
+                return ""
+        except Exception:
+            return ""
+
+    # Skip DuckDuckGo internal pages
+    if "duckduckgo.com" in s:
         return ""
+
+    # Ensure https:// prefix
+    if s.startswith("//"):
+        s = "https:" + s
+    elif not s.startswith(("http://", "https://")):
+        s = "https://" + s
+
+    # Strip tracking params and fragments
     if "?" in s:
         s = s.split("?", 1)[0]
     if "#" in s:
         s = s.split("#", 1)[0]
-    s = s.replace("https://", "").replace("http://", "").replace("//", "")
-    if s.startswith("www."):
-        s = s[4:]
-    if s.lower().endswith(".js"):
+
+    # Skip assets
+    if s.lower().endswith((".js", ".css", ".png", ".jpg", ".ico")):
         return ""
+
     return s
 
 
