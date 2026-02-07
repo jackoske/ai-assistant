@@ -239,8 +239,8 @@ class TestTaskFiles:
 
     async def test_save_and_get_task_file(self, manager, tmp_path, monkeypatch):
         """Test saving and retrieving task file."""
-        # Mock workspace path
-        monkeypatch.setattr("src.memory.conversation.settings.workspace_path", tmp_path)
+        # Mock workspace_base setting which workspace_path derives from
+        monkeypatch.setattr("src.memory.conversation.settings.workspace_base", tmp_path)
 
         user = await manager.get_or_create_user(telegram_id=12345)
 
@@ -250,13 +250,13 @@ class TestTaskFiles:
         assert content == "# Current Task\n\nBuild a bot"
 
         # Check file was also written to filesystem
-        file_path = tmp_path / str(user.id) / "current_task.md"
+        file_path = tmp_path / "workspace" / str(user.id) / "current_task.md"
         assert file_path.exists()
         assert file_path.read_text() == "# Current Task\n\nBuild a bot"
 
     async def test_update_task_file(self, manager, tmp_path, monkeypatch):
         """Test updating existing task file."""
-        monkeypatch.setattr("src.memory.conversation.settings.workspace_path", tmp_path)
+        monkeypatch.setattr("src.memory.conversation.settings.workspace_base", tmp_path)
 
         user = await manager.get_or_create_user(telegram_id=12345)
 
