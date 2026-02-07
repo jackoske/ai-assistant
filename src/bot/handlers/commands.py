@@ -5,6 +5,7 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 from src.bot.access_control import AccessControlManager
+from src.memory.conversation import ConversationManager
 
 router = Router(name="commands")
 
@@ -52,24 +53,57 @@ async def cmd_help(message: Message, is_admin: bool = False) -> None:
 
 
 @router.message(Command("clear"))
-async def cmd_clear(message: Message) -> None:
+async def cmd_clear(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+) -> None:
     """Handle /clear command - clears conversation history."""
-    user_id = message.from_user.id if message.from_user else 0
-    await message.answer(f"Conversation history cleared for user {user_id}.")
+    tg_user = message.from_user
+    if not tg_user:
+        return
+
+    if conv_manager:
+        user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+        await conv_manager.clear_conversation(user.id)
+
+    await message.answer("Conversation history cleared. Starting fresh.")
 
 
 @router.message(Command("stats"))
-async def cmd_stats(message: Message) -> None:
+async def cmd_stats(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+) -> None:
     """Handle /stats command - shows usage statistics."""
-    user_id = message.from_user.id if message.from_user else 0
-    await message.answer(
-        f"Usage Statistics for User {user_id}:\n\n"
-        "Messages: 0\n"
-        "Ollama calls: 0\n"
-        "Claude calls: 0\n"
-        "OpenRouter calls: 0\n\n"
-        "(Full statistics coming soon)"
-    )
+    tg_user = message.from_user
+    if not tg_user:
+        return
+
+    if not conv_manager:
+        await message.answer("Statistics not available.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    stats = await conv_manager.get_usage_stats(user.id)
+
+    if not stats:
+        await message.answer("No usage recorded yet. Send me a message to get started!")
+        return
+
+    lines = ["*Usage Statistics:*\n"]
+    total_requests = 0
+    total_tokens = 0
+
+    for provider, data in stats.items():
+        requests = data["requests"]
+        tokens = data["prompt_tokens"] + data["completion_tokens"]
+        total_requests += requests
+        total_tokens += tokens
+        lines.append(f"*{provider}*: {requests} requests, {tokens} tokens")
+
+    lines.append(f"\n*Total*: {total_requests} requests, {total_tokens} tokens")
+
+    await message.answer("\n".join(lines), parse_mode="Markdown")
 
 
 # Admin commands

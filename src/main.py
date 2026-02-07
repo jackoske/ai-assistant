@@ -11,7 +11,14 @@ from aiogram.enums import ParseMode
 from src.bot.access_control import AccessControlManager, AllowlistMiddleware
 from src.bot.handlers import commands_router, messages_router
 from src.config import settings
+from src.llm.claude import ClaudeProvider
+from src.llm.ollama import OllamaProvider
+from src.llm.openrouter import OpenRouterProvider
+from src.llm.router import LLMRouter
+from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
+from src.memory.summarizer import ConversationSummarizer
+from src.scoring.difficulty import DifficultyScorer
 
 # Configure logging
 logging.basicConfig(
@@ -43,7 +50,26 @@ async def main() -> None:
             "Bot will reject all users until an admin is configured."
         )
 
-    # Initialize bot with default properties
+    # Initialize LLM providers
+    ollama = OllamaProvider()
+    claude = ClaudeProvider()
+    openrouter = OpenRouterProvider()
+    llm_router = LLMRouter(ollama=ollama, claude=claude, openrouter=openrouter)
+
+    # Log provider availability
+    ollama_ok = await ollama.health_check()
+    logger.info(f"Ollama: {'available' if ollama_ok else 'unavailable'}")
+    logger.info(f"Claude: {'configured' if settings.claude_api_key else 'not configured'}")
+    logger.info(f"OpenRouter: {'configured' if settings.openrouter_api_key else 'not configured'}")
+
+    # Initialize memory
+    conv_manager = ConversationManager(db)
+    summarizer = ConversationSummarizer(ollama=ollama, conversation_manager=conv_manager)
+
+    # Initialize scorer
+    scorer = DifficultyScorer()
+
+    # Initialize bot
     bot = Bot(
         token=settings.telegram_token,
         default=DefaultBotProperties(parse_mode=ParseMode.MARKDOWN),
@@ -51,6 +77,12 @@ async def main() -> None:
 
     # Initialize dispatcher
     dp = Dispatcher()
+
+    # Store shared objects in dispatcher for handlers to access
+    dp["llm_router"] = llm_router
+    dp["conv_manager"] = conv_manager
+    dp["summarizer"] = summarizer
+    dp["scorer"] = scorer
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
@@ -67,13 +99,13 @@ async def main() -> None:
         settings.archive_path,
     ]:
         path.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Ensured directory exists: {path}")
 
     logger.info("Bot initialized. Starting polling...")
 
     try:
         await dp.start_polling(bot, allowed_updates=["message"])
     finally:
+        await llm_router.close()
         await bot.session.close()
         await db.close()
         logger.info("Bot stopped.")

@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     claude_model: str = Field(default="claude-sonnet-4-20250514")
     openrouter_api_key: str = Field(default="")
     openrouter_models: list[str] = Field(
-        default=["anthropic/claude-3.5-sonnet", "openai/gpt-4o", "meta-llama/llama-3.1-70b-instruct"]
+        default=["deepseek/deepseek-chat", "google/gemini-2.5-pro", "perplexity/sonar-pro"]
     )
 
     # Routing thresholds
