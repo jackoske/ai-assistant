@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=120.0)
     health_check_timeout_seconds: float = Field(default=5.0)
 
+    # ReAct agent
+    react_enabled: bool = Field(default=True)
+    react_max_iterations: int = Field(default=5)
+    react_timeout_seconds: float = Field(default=90.0)
+
+    # Code execution
+    code_exec_enabled: bool = Field(default=True)
+    code_exec_timeout_seconds: float = Field(default=10.0)
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"

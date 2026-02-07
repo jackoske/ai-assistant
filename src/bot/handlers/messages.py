@@ -114,35 +114,62 @@ async def handle_text_message(
         summary, task_content, tool_descriptions=tool_desc
     )
 
-    # 6-10. Route to LLM with continuous typing indicator
+    # 6-10. Route to LLM (via ReAct agent or direct)
     async with continuous_typing(message.chat.id, message.bot):
         try:
-            response, decision = await llm_router.chat_with_fallback(
-                messages=context,
-                system_prompt=system_prompt,
-                difficulty_score=score,
-            )
+            if settings.react_enabled:
+                from src.agent.react import ReactAgent
 
-            logger.info(
-                f"User {tg_user.id}: routed to {decision.provider.name} "
-                f"({decision.reason}), tokens={response.total_tokens}"
-            )
+                agent = ReactAgent(llm_router, tool_registry)
+                agent_result = await agent.run(
+                    messages=context,
+                    system_prompt=system_prompt,
+                    difficulty_score=score,
+                )
+                response_content = agent_result.answer
+                llm_resp = agent_result.llm_response
+                provider = llm_resp.provider if llm_resp else "agent"
+                model = llm_resp.model if llm_resp else "react"
+                prompt_tokens = llm_resp.prompt_tokens if llm_resp else 0
+                completion_tokens = llm_resp.completion_tokens if llm_resp else 0
+
+                logger.info(
+                    f"User {tg_user.id}: ReAct agent finished in "
+                    f"{agent_result.iterations} iterations, "
+                    f"{len(agent_result.tool_calls)} tool calls"
+                )
+            else:
+                response, decision = await llm_router.chat_with_fallback(
+                    messages=context,
+                    system_prompt=system_prompt,
+                    difficulty_score=score,
+                )
+                response_content = response.content
+                provider = response.provider
+                model = response.model
+                prompt_tokens = response.prompt_tokens
+                completion_tokens = response.completion_tokens
+
+                logger.info(
+                    f"User {tg_user.id}: routed to {decision.provider.name} "
+                    f"({decision.reason}), tokens={response.total_tokens}"
+                )
 
             await conv_manager.add_message(
                 conv.id,
                 "assistant",
-                response.content,
-                provider=response.provider,
-                model=response.model,
-                tokens_prompt=response.prompt_tokens,
-                tokens_completion=response.completion_tokens,
+                response_content,
+                provider=provider,
+                model=model,
+                tokens_prompt=prompt_tokens,
+                tokens_completion=completion_tokens,
             )
 
             await conv_manager.record_usage(
                 user.id,
-                response.provider,
-                response.prompt_tokens,
-                response.completion_tokens,
+                provider,
+                prompt_tokens,
+                completion_tokens,
             )
 
         except LLMError as e:
@@ -164,9 +191,9 @@ async def handle_text_message(
 
     # Reply outside typing block so indicator stops before message arrives
     try:
-        await message.answer(response.content)
+        await message.answer(response_content)
     except Exception:
-        await message.answer(response.content, parse_mode=None)
+        await message.answer(response_content, parse_mode=None)
 
     # 11. Check if summarization is needed
     try:
@@ -273,15 +300,95 @@ async def handle_voice(
 
 
 @router.message(F.document)
-async def handle_document(message: Message) -> None:
-    """Handle incoming documents."""
+async def handle_document(
+    message: Message,
+    llm_router: LLMRouter | None = None,
+    conv_manager: ConversationManager | None = None,
+    summarizer: ConversationSummarizer | None = None,
+    scorer: DifficultyScorer | None = None,
+) -> None:
+    """Handle incoming documents — download, process, feed into LLM pipeline."""
     doc = message.document
-    if doc:
-        await message.answer(
-            f"Received document: {doc.file_name}\n"
-            f"Size: {doc.file_size} bytes\n\n"
-            "File processing coming soon."
+    tg_user = message.from_user
+    if not doc or not tg_user:
+        return
+
+    # Download file
+    try:
+        file = await message.bot.get_file(doc.file_id)
+        user_dir = settings.workspace_base / "inbox" / str(tg_user.id)
+        user_dir.mkdir(parents=True, exist_ok=True)
+        file_path = user_dir / (doc.file_name or f"file_{doc.file_unique_id}")
+        await message.bot.download_file(file.file_path, str(file_path))
+    except Exception as e:
+        logger.error(f"Failed to download document: {e}")
+        await message.answer("Failed to download the file.")
+        return
+
+    # Process file
+    from src.tools.file_processor import process_file
+
+    async with continuous_typing(message.chat.id, message.bot):
+        try:
+            content = await process_file(str(file_path))
+        except Exception as e:
+            logger.error(f"File processing error: {e}")
+            await message.answer(f"Error processing file: {e}")
+            return
+
+    caption = message.caption or "Please analyze this file."
+
+    # If we have the full LLM pipeline, feed through it
+    if llm_router and conv_manager and summarizer and scorer:
+        user = await conv_manager.get_or_create_user(
+            telegram_id=tg_user.id,
+            username=tg_user.username,
+            first_name=tg_user.first_name,
         )
+        conv = await conv_manager.get_or_create_conversation(user.id)
+
+        user_msg = f"{caption}\n\n[File: {doc.file_name}]\n{content}"
+        await conv_manager.add_message(conv.id, "user", user_msg)
+        context = await conv_manager.get_context(conv.id)
+        score = scorer.score(user_msg, context=context[:-1])
+
+        summary = await conv_manager.get_summary(conv.id)
+        system_prompt = summarizer.build_system_context(summary)
+
+        async with continuous_typing(message.chat.id, message.bot):
+            try:
+                if settings.react_enabled:
+                    from src.agent.react import ReactAgent
+
+                    agent = ReactAgent(llm_router, tool_registry)
+                    agent_result = await agent.run(
+                        messages=context,
+                        system_prompt=system_prompt,
+                        difficulty_score=score,
+                    )
+                    response_content = agent_result.answer
+                else:
+                    response, _ = await llm_router.chat_with_fallback(
+                        messages=context,
+                        system_prompt=system_prompt,
+                        difficulty_score=score,
+                    )
+                    response_content = response.content
+
+                await conv_manager.add_message(conv.id, "assistant", response_content)
+            except Exception as e:
+                logger.exception(f"LLM error processing document: {e}")
+                await message.answer("Error analyzing the file. Please try again.")
+                return
+
+        try:
+            await message.answer(response_content)
+        except Exception:
+            await message.answer(response_content, parse_mode=None)
+    else:
+        # Fallback: just send the processed content
+        from src.bot.handlers.tool_commands import _send_chunked
+        await _send_chunked(message, f"*{doc.file_name}*\n\n{content}")
 
 
 @router.message(F.photo)

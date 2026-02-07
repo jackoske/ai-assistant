@@ -148,6 +148,27 @@ class ToolRegistry:
 
         return selected or list(self._tools.values())[:top_k]
 
+    async def execute_tool(self, name: str, argument: str) -> str:
+        """Execute a tool by name with the given argument.
+
+        Args:
+            name: Tool name.
+            argument: Argument string to pass to the tool.
+
+        Returns:
+            Tool result string, or error message if tool not found/fails.
+        """
+        tool = self.get(name)
+        if not tool:
+            return f"Error: Tool '{name}' not found. Available tools: {', '.join(self._tools.keys())}"
+
+        try:
+            result = await tool.function(argument)
+            return result
+        except Exception as e:
+            logger.error(f"Tool {name} execution error: {e}")
+            return f"Error executing {name}: {e}"
+
     def tool_descriptions(self, tools: list["Tool"] | None = None) -> str:
         """One-line descriptions for system prompt injection.
 
