@@ -1,0 +1,73 @@
+"""Pydantic settings for the Telegram AI Bot."""
+
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Telegram
+    telegram_token: str = Field(description="Telegram Bot API token")
+
+    # LLM Endpoints
+    ollama_base_url: str = Field(default="http://localhost:11434")
+    ollama_model: str = Field(default="llama3.2")
+    claude_api_key: str = Field(default="")
+    claude_model: str = Field(default="claude-sonnet-4-20250514")
+    openrouter_api_key: str = Field(default="")
+    openrouter_models: list[str] = Field(
+        default=["anthropic/claude-3.5-sonnet", "openai/gpt-4o", "meta-llama/llama-3.1-70b-instruct"]
+    )
+
+    # Routing thresholds
+    simple_threshold: float = Field(default=3.0, description="Score below this uses Ollama")
+    complex_threshold: float = Field(default=4.0, description="Score at or above uses Claude")
+
+    # Memory limits
+    max_context_messages: int = Field(default=20)
+    summarize_after_messages: int = Field(default=15)
+    max_context_chars: int = Field(default=32000)
+
+    # Workspace paths
+    workspace_base: Path = Field(default=Path.home() / "telegram-ai-workspace")
+    max_file_size_mb: int = Field(default=10)
+
+    # Timeouts
+    llm_timeout_seconds: float = Field(default=120.0)
+    health_check_timeout_seconds: float = Field(default=5.0)
+
+    @property
+    def inbox_path(self) -> Path:
+        return self.workspace_base / "inbox"
+
+    @property
+    def workspace_path(self) -> Path:
+        return self.workspace_base / "workspace"
+
+    @property
+    def output_path(self) -> Path:
+        return self.workspace_base / "output"
+
+    @property
+    def archive_path(self) -> Path:
+        return self.workspace_base / "archive"
+
+    @property
+    def database_path(self) -> Path:
+        return self.workspace_base / "bot.db"
+
+    @property
+    def max_file_size_bytes(self) -> int:
+        return self.max_file_size_mb * 1024 * 1024
+
+
+settings = Settings()
