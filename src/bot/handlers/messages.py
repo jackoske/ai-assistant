@@ -1,20 +1,53 @@
 """Message handlers for the Telegram bot."""
 
+import asyncio
 import logging
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from aiogram import F, Router
-from aiogram.types import Message
+from aiogram.types import Message, FSInputFile
 
+from src.config import settings
 from src.llm.base import Message as LLMMessage
 from src.llm.exceptions import LLMError
 from src.llm.router import LLMRouter
 from src.memory.conversation import ConversationManager
 from src.memory.summarizer import ConversationSummarizer
 from src.scoring.difficulty import DifficultyScorer
+from src.tools.registry import ToolRegistry, tool_registry
 
 logger = logging.getLogger(__name__)
 
 router = Router(name="messages")
+
+TYPING_INTERVAL = 4  # seconds — Telegram typing expires after ~5s
+
+
+@asynccontextmanager
+async def continuous_typing(chat_id: int, bot):
+    """Send typing action every few seconds until the block exits."""
+    stop = asyncio.Event()
+
+    async def _loop():
+        while not stop.is_set():
+            try:
+                await bot.send_chat_action(chat_id, "typing")
+            except Exception:
+                pass
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=TYPING_INTERVAL)
+                return  # stop was set
+            except asyncio.TimeoutError:
+                pass  # send again
+
+    task = asyncio.create_task(_loop())
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
 
 
 @router.message(F.text)
@@ -24,12 +57,29 @@ async def handle_text_message(
     conv_manager: ConversationManager,
     summarizer: ConversationSummarizer,
     scorer: DifficultyScorer,
+    embed_fn=None,
 ) -> None:
     """Handle incoming text messages with full LLM routing."""
     user_text = message.text or ""
     tg_user = message.from_user
     if not tg_user:
         return
+
+    # Check for tool triggers before LLM routing
+    detected = tool_registry.detect_tool(user_text)
+    if detected:
+        tool, arg = detected
+        if arg:
+            logger.info(f"User {tg_user.id}: tool trigger '{tool.name}' with arg: {arg!r}")
+            async with continuous_typing(message.chat.id, message.bot):
+                try:
+                    result = await tool.function(arg)
+                except Exception as e:
+                    logger.exception(f"Tool {tool.name} error: {e}")
+                    result = f"Error running {tool.name}: {e}"
+            from src.bot.handlers.tool_commands import _send_chunked
+            await _send_chunked(message, result)
+            return
 
     # 1. Get or create user and conversation
     user = await conv_manager.get_or_create_user(
@@ -49,70 +99,74 @@ async def handle_text_message(
     score = scorer.score(user_text, context=context[:-1])  # Exclude current msg from context scoring
     logger.info(f"User {tg_user.id}: score={score.total:.2f} ({score})")
 
-    # 5. Build system prompt with summary if available
+    # 5. Build system prompt with summary and relevant tools
     summary = await conv_manager.get_summary(conv.id)
     task_content = await conv_manager.get_task_file(user.id, "current_task.md")
-    system_prompt = summarizer.build_system_context(summary, task_content)
 
-    # 6. Send "typing" indicator
-    await message.bot.send_chat_action(message.chat.id, "typing")
+    # Select only relevant tools via embedding similarity
+    if embed_fn:
+        relevant_tools = await tool_registry.select_tools(user_text, embed_fn)
+    else:
+        relevant_tools = tool_registry.list_tools()
+    tool_desc = tool_registry.tool_descriptions(relevant_tools) if relevant_tools else None
 
-    # 7. Route to LLM and get response
-    try:
-        response, decision = await llm_router.chat_with_fallback(
-            messages=context,
-            system_prompt=system_prompt,
-            difficulty_score=score,
-        )
+    system_prompt = summarizer.build_system_context(
+        summary, task_content, tool_descriptions=tool_desc
+    )
 
-        logger.info(
-            f"User {tg_user.id}: routed to {decision.provider.name} "
-            f"({decision.reason}), tokens={response.total_tokens}"
-        )
-
-        # 8. Store assistant response (append-only, preserving provider info)
-        await conv_manager.add_message(
-            conv.id,
-            "assistant",
-            response.content,
-            provider=response.provider,
-            model=response.model,
-            tokens_prompt=response.prompt_tokens,
-            tokens_completion=response.completion_tokens,
-        )
-
-        # 9. Record usage stats
-        await conv_manager.record_usage(
-            user.id,
-            response.provider,
-            response.prompt_tokens,
-            response.completion_tokens,
-        )
-
-        # 10. Reply to user
+    # 6-10. Route to LLM with continuous typing indicator
+    async with continuous_typing(message.chat.id, message.bot):
         try:
-            await message.answer(response.content)
-        except Exception:
-            # Markdown parse failures - retry without parse mode
-            await message.answer(response.content, parse_mode=None)
+            response, decision = await llm_router.chat_with_fallback(
+                messages=context,
+                system_prompt=system_prompt,
+                difficulty_score=score,
+            )
 
-    except LLMError as e:
-        logger.error(f"LLM error for user {tg_user.id}: {e}")
+            logger.info(
+                f"User {tg_user.id}: routed to {decision.provider.name} "
+                f"({decision.reason}), tokens={response.total_tokens}"
+            )
 
-        # Store error in context (preserve failures for implicit learning)
-        error_msg = f"Error: {e.message}"
-        await conv_manager.add_message(
-            conv.id, "assistant", error_msg, is_error=True
-        )
+            await conv_manager.add_message(
+                conv.id,
+                "assistant",
+                response.content,
+                provider=response.provider,
+                model=response.model,
+                tokens_prompt=response.prompt_tokens,
+                tokens_completion=response.completion_tokens,
+            )
 
-        await message.answer(
-            "Sorry, I couldn't process your message right now. "
-            "Please try again in a moment."
-        )
+            await conv_manager.record_usage(
+                user.id,
+                response.provider,
+                response.prompt_tokens,
+                response.completion_tokens,
+            )
 
-    except Exception as e:
-        logger.exception(f"Unexpected error for user {tg_user.id}: {e}")
-        await message.answer("An unexpected error occurred. Please try again.")
+        except LLMError as e:
+            logger.error(f"LLM error for user {tg_user.id}: {e}")
+            error_msg = f"Error: {e.message}"
+            await conv_manager.add_message(
+                conv.id, "assistant", error_msg, is_error=True
+            )
+            await message.answer(
+                "Sorry, I couldn't process your message right now. "
+                "Please try again in a moment."
+            )
+            return
+
+        except Exception as e:
+            logger.exception(f"Unexpected error for user {tg_user.id}: {e}")
+            await message.answer("An unexpected error occurred. Please try again.")
+            return
+
+    # Reply outside typing block so indicator stops before message arrives
+    try:
+        await message.answer(response.content)
+    except Exception:
+        await message.answer(response.content, parse_mode=None)
 
     # 11. Check if summarization is needed
     try:
@@ -121,6 +175,101 @@ async def handle_text_message(
             await summarizer.summarize_and_compress(conv.id)
     except Exception as e:
         logger.warning(f"Summarization failed for conv {conv.id}: {e}")
+
+
+@router.message(F.voice)
+async def handle_voice(
+    message: Message,
+    llm_router: LLMRouter,
+    conv_manager: ConversationManager,
+    summarizer: ConversationSummarizer,
+    scorer: DifficultyScorer,
+) -> None:
+    """Handle voice messages — transcribe via STT, then process as text."""
+    stt_tool = tool_registry.get("stt")
+    if not stt_tool or not settings.gemini_api_key:
+        await message.answer("Voice transcription is not available (GEMINI_API_KEY not set).")
+        return
+
+    tg_user = message.from_user
+    if not tg_user or not message.voice:
+        return
+
+    # Download the voice file
+    try:
+        file = await message.bot.get_file(message.voice.file_id)
+        user_dir = settings.workspace_base / "inbox" / str(tg_user.id)
+        user_dir.mkdir(parents=True, exist_ok=True)
+        voice_path = user_dir / f"voice_{message.message_id}.ogg"
+        await message.bot.download_file(file.file_path, str(voice_path))
+    except Exception as e:
+        logger.error(f"Failed to download voice: {e}")
+        await message.answer("Failed to download voice message.")
+        return
+
+    # Transcribe
+    try:
+        transcription = await stt_tool.function(str(voice_path))
+    except Exception as e:
+        logger.error(f"STT error: {e}")
+        await message.answer("Failed to transcribe voice message.")
+        return
+    finally:
+        # Clean up the voice file
+        voice_path.unlink(missing_ok=True)
+
+    if not transcription or transcription.startswith("Error"):
+        await message.answer(transcription or "Could not transcribe audio.")
+        return
+
+    await message.answer(f"Heard: {transcription}\n\nProcessing...", parse_mode=None)
+
+    # Now process the transcribed text through the normal LLM pipeline
+    # Re-use the text handler logic by creating a synthetic text flow
+    user = await conv_manager.get_or_create_user(
+        telegram_id=tg_user.id,
+        username=tg_user.username,
+        first_name=tg_user.first_name,
+    )
+    conv = await conv_manager.get_or_create_conversation(user.id)
+    await conv_manager.add_message(conv.id, "user", transcription)
+    context = await conv_manager.get_context(conv.id)
+    score = scorer.score(transcription, context=context[:-1])
+
+    summary = await conv_manager.get_summary(conv.id)
+    task_content = await conv_manager.get_task_file(user.id, "current_task.md")
+    system_prompt = summarizer.build_system_context(summary, task_content)
+
+    async with continuous_typing(message.chat.id, message.bot):
+        try:
+            response, decision = await llm_router.chat_with_fallback(
+                messages=context,
+                system_prompt=system_prompt,
+                difficulty_score=score,
+            )
+            await conv_manager.add_message(
+                conv.id, "assistant", response.content,
+                provider=response.provider, model=response.model,
+                tokens_prompt=response.prompt_tokens,
+                tokens_completion=response.completion_tokens,
+            )
+            await conv_manager.record_usage(
+                user.id, response.provider,
+                response.prompt_tokens, response.completion_tokens,
+            )
+        except LLMError as e:
+            await conv_manager.add_message(conv.id, "assistant", f"Error: {e.message}", is_error=True)
+            await message.answer("Sorry, I couldn't process your message right now.")
+            return
+        except Exception as e:
+            logger.exception(f"Unexpected error for voice message: {e}")
+            await message.answer("An unexpected error occurred.")
+            return
+
+    try:
+        await message.answer(response.content)
+    except Exception:
+        await message.answer(response.content, parse_mode=None)
 
 
 @router.message(F.document)

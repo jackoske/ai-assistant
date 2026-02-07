@@ -155,6 +155,32 @@ class OllamaProvider(LLMProvider):
                 self.name, f"HTTP error: {e.response.status_code}"
             )
 
+    async def embed(self, text: str, model: str | None = None) -> list[float]:
+        """Get embedding vector for text via /api/embeddings.
+
+        Args:
+            text: Text to embed.
+            model: Embedding model (defaults to chat model).
+
+        Returns:
+            Embedding vector as list of floats.
+        """
+        client = await self._get_client()
+        payload = {"model": model or self.model, "prompt": text}
+
+        try:
+            response = await client.post(
+                "/api/embeddings",
+                json=payload,
+                timeout=10.0,
+            )
+            response.raise_for_status()
+        except Exception as e:
+            logger.warning(f"Ollama embedding failed: {e}")
+            return []
+
+        return response.json().get("embedding", [])
+
     async def health_check(self) -> bool:
         """Check if Ollama is available."""
         try:

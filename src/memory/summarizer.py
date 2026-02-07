@@ -200,14 +200,16 @@ Summary:"""
         self,
         summary: str | None,
         task_content: str | None = None,
+        tool_descriptions: str | None = None,
     ) -> str:
-        """Build system context incorporating summary and task file.
+        """Build system context incorporating summary, task file, and tools.
 
         Context Engineering: Stable prefix for KV-cache, no timestamps.
 
         Args:
             summary: Conversation summary.
             task_content: Current task file content.
+            tool_descriptions: Available tool descriptions.
 
         Returns:
             System context string.
@@ -215,7 +217,13 @@ Summary:"""
         parts = []
 
         # Note: No timestamps in system prompt (KV-cache optimization)
-        parts.append("You are a helpful AI assistant.")
+        parts.append("You are a helpful AI assistant with access to tools.")
+
+        if tool_descriptions:
+            parts.append(
+                f"\nYou have these tools available. When a user asks to do something "
+                f"a tool can handle, tell them the command to use:\n{tool_descriptions}"
+            )
 
         if summary:
             parts.append(f"\nPrevious conversation summary:\n{summary}")

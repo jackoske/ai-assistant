@@ -22,7 +22,14 @@ async def cmd_start(message: Message, is_admin: bool = False) -> None:
         "Commands:\n"
         "/help - Show this message\n"
         "/clear - Clear conversation history\n"
-        "/stats - Show usage statistics"
+        "/stats - Show usage statistics\n"
+        "/tools - List all available tools\n\n"
+        "Tools:\n"
+        "/web <query> - Web search\n"
+        "/scrape <url> - Scrape a webpage\n"
+        "/agent <cmd> - Run a shell command\n"
+        "/cheat <cmd> - Cheat sheet lookup\n"
+        "/tts <text> - Text to speech"
         f"{admin_note}"
     )
 
@@ -35,7 +42,14 @@ async def cmd_help(message: Message, is_admin: bool = False) -> None:
         "/start - Start the bot\n"
         "/help - Show this help message\n"
         "/clear - Clear your conversation history\n"
-        "/stats - View your usage statistics\n\n"
+        "/stats - View your usage statistics\n"
+        "/tools - List all available tools\n\n"
+        "*Tools:*\n"
+        "/web <query> - Search the web\n"
+        "/scrape <url> - Scrape a webpage\n"
+        "/agent <command> - Run a shell command\n"
+        "/cheat <command> - Cheat sheet from cheat.sh\n"
+        "/tts <text> - Text to speech\n\n"
         "Just send me any message and I'll respond using the most appropriate AI model!"
     )
 

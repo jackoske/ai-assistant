@@ -9,8 +9,9 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 from src.bot.access_control import AccessControlManager, AllowlistMiddleware
-from src.bot.handlers import commands_router, messages_router
+from src.bot.handlers import commands_router, messages_router, tool_commands_router
 from src.config import settings
+from src.tools import register_all_tools, tool_registry
 from src.llm.claude import ClaudeProvider
 from src.llm.ollama import OllamaProvider
 from src.llm.openrouter import OpenRouterProvider
@@ -69,6 +70,15 @@ async def main() -> None:
     # Initialize scorer
     scorer = DifficultyScorer()
 
+    # Register tools and build embeddings for semantic selection
+    register_all_tools()
+    logger.info(f"Registered {len(tool_registry.list_tools())} tools")
+
+    if ollama_ok:
+        await tool_registry.build_embeddings(ollama.embed)
+    else:
+        logger.warning("Ollama unavailable — tool embeddings skipped, using all tools in prompts")
+
     # Initialize bot
     bot = Bot(
         token=settings.telegram_token,
@@ -83,12 +93,15 @@ async def main() -> None:
     dp["conv_manager"] = conv_manager
     dp["summarizer"] = summarizer
     dp["scorer"] = scorer
+    dp["tool_registry"] = tool_registry
+    dp["embed_fn"] = ollama.embed
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
 
-    # Register routers
+    # Register routers (order matters: commands before catch-all message handler)
     dp.include_router(commands_router)
+    dp.include_router(tool_commands_router)
     dp.include_router(messages_router)
 
     # Create workspace directories

@@ -34,6 +34,9 @@ class Settings(BaseSettings):
         default=["deepseek/deepseek-chat", "google/gemini-2.5-pro", "perplexity/sonar-pro"]
     )
 
+    # Gemini (TTS/STT)
+    gemini_api_key: str = Field(default="")
+
     # Routing thresholds
     simple_threshold: float = Field(default=3.0, description="Score below this uses Ollama")
     complex_threshold: float = Field(default=4.0, description="Score at or above uses Claude")
