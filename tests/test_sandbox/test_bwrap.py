@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import pytest
 
 from src.sandbox.bwrap import (
-    MAX_OUTPUT_CHARS,
     _build_bwrap_command,
     _format_output,
     _validate_javascript,
@@ -128,11 +127,10 @@ class TestFormatOutput:
         result = _format_output(b"", b"", 0)
         assert result == "(no output)"
 
-    def test_truncation(self):
-        long_output = b"x" * (MAX_OUTPUT_CHARS + 1000)
+    def test_long_output_not_truncated(self):
+        long_output = b"x" * 50000
         result = _format_output(long_output, b"", 0)
-        assert len(result) <= MAX_OUTPUT_CHARS + 50  # Allow for truncation message
-        assert "truncated" in result
+        assert len(result) >= 50000
 
 
 class TestBwrapExec:

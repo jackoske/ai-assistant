@@ -10,6 +10,7 @@ from src.config import settings
 from .base import LLMProvider, LLMResponse, Message
 from .claude import ClaudeProvider
 from .exceptions import ProviderUnavailableError, RateLimitError
+from .gemini import GeminiProvider
 from .ollama import OllamaProvider
 from .openrouter import OpenRouterProvider
 
@@ -23,8 +24,9 @@ class ProviderTier(Enum):
     """Provider tier classification."""
 
     LOCAL = "local"  # Ollama - fast, free, local
-    PRIMARY = "primary"  # Claude - high quality
-    FALLBACK = "fallback"  # OpenRouter - backup
+    PRIMARY = "primary"  # Gemini - default cloud
+    SECONDARY = "secondary"  # OpenRouter - second cloud
+    FALLBACK = "fallback"  # Claude - premium fallback
 
 
 @dataclass
@@ -43,10 +45,12 @@ class LLMRouter:
     def __init__(
         self,
         ollama: OllamaProvider | None = None,
+        gemini: GeminiProvider | None = None,
         claude: ClaudeProvider | None = None,
         openrouter: OpenRouterProvider | None = None,
     ):
         self.ollama = ollama or OllamaProvider()
+        self.gemini = gemini or GeminiProvider()
         self.claude = claude or ClaudeProvider()
         self.openrouter = openrouter or OpenRouterProvider()
 
@@ -74,6 +78,8 @@ class LLMRouter:
     ) -> RoutingDecision:
         """Determine which provider to use based on difficulty and availability.
 
+        Routing order: Ollama (simple) -> Gemini (primary) -> OpenRouter -> Claude
+
         Args:
             message: The user's message.
             context: Optional conversation context.
@@ -98,25 +104,33 @@ class LLMRouter:
                     score=score_value,
                 )
             else:
-                # Fall through to Claude for simple queries when Ollama unavailable
-                logger.debug("Ollama unavailable, routing simple query to Claude")
+                logger.debug("Ollama unavailable, routing simple query to cloud")
 
-        # Complex queries or Ollama unavailable -> use Claude
-        if settings.claude_api_key:
+        # Complex queries or Ollama unavailable -> try Gemini first
+        if settings.gemini_api_key:
             return RoutingDecision(
-                provider=self.claude,
+                provider=self.gemini,
                 tier=ProviderTier.PRIMARY,
-                reason="Complex query, using Claude" if score_value >= settings.complex_threshold
-                else "Ollama unavailable, using Claude",
+                reason="Complex query, using Gemini" if score_value >= settings.complex_threshold
+                else "Ollama unavailable, using Gemini",
                 score=score_value,
             )
 
-        # Claude not configured -> use OpenRouter
+        # Gemini not configured -> try OpenRouter
         if settings.openrouter_api_key:
             return RoutingDecision(
                 provider=self.openrouter,
+                tier=ProviderTier.SECONDARY,
+                reason="Gemini not configured, using OpenRouter",
+                score=score_value,
+            )
+
+        # OpenRouter not configured -> try Claude
+        if settings.claude_api_key:
+            return RoutingDecision(
+                provider=self.claude,
                 tier=ProviderTier.FALLBACK,
-                reason="Claude not configured, using OpenRouter",
+                reason="No other cloud providers, using Claude",
                 score=score_value,
             )
 
@@ -217,21 +231,32 @@ class LLMRouter:
 
         # Add fallbacks based on tier
         if decision.tier == ProviderTier.LOCAL:
-            # Local -> Primary -> Fallback
-            if settings.claude_api_key:
-                chain.append((self.claude, ProviderTier.PRIMARY))
+            # Ollama -> Gemini -> OpenRouter -> Claude
+            if settings.gemini_api_key:
+                chain.append((self.gemini, ProviderTier.PRIMARY))
             if settings.openrouter_api_key:
-                chain.append((self.openrouter, ProviderTier.FALLBACK))
+                chain.append((self.openrouter, ProviderTier.SECONDARY))
+            if settings.claude_api_key:
+                chain.append((self.claude, ProviderTier.FALLBACK))
 
         elif decision.tier == ProviderTier.PRIMARY:
-            # Primary -> Fallback -> Local (if complex enough to try local as last resort)
+            # Gemini -> OpenRouter -> Claude -> Ollama
             if settings.openrouter_api_key:
-                chain.append((self.openrouter, ProviderTier.FALLBACK))
+                chain.append((self.openrouter, ProviderTier.SECONDARY))
+            if settings.claude_api_key:
+                chain.append((self.claude, ProviderTier.FALLBACK))
+            if self._ollama_healthy:
+                chain.append((self.ollama, ProviderTier.LOCAL))
+
+        elif decision.tier == ProviderTier.SECONDARY:
+            # OpenRouter -> Claude -> Ollama
+            if settings.claude_api_key:
+                chain.append((self.claude, ProviderTier.FALLBACK))
             if self._ollama_healthy:
                 chain.append((self.ollama, ProviderTier.LOCAL))
 
         elif decision.tier == ProviderTier.FALLBACK:
-            # Fallback -> Local
+            # Claude -> Ollama
             if self._ollama_healthy:
                 chain.append((self.ollama, ProviderTier.LOCAL))
 
@@ -240,5 +265,6 @@ class LLMRouter:
     async def close(self) -> None:
         """Close all provider connections."""
         await self.ollama.close()
+        await self.gemini.close()
         await self.claude.close()
         await self.openrouter.close()

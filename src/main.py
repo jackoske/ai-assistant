@@ -13,6 +13,7 @@ from src.bot.handlers import commands_router, messages_router, tool_commands_rou
 from src.config import settings
 from src.tools import register_all_tools, tool_registry
 from src.llm.claude import ClaudeProvider
+from src.llm.gemini import GeminiProvider
 from src.llm.ollama import OllamaProvider
 from src.llm.openrouter import OpenRouterProvider
 from src.llm.router import LLMRouter
@@ -63,13 +64,15 @@ async def main() -> None:
 
     # Initialize LLM providers
     ollama = OllamaProvider()
+    gemini = GeminiProvider()
     claude = ClaudeProvider()
     openrouter = OpenRouterProvider()
-    llm_router = LLMRouter(ollama=ollama, claude=claude, openrouter=openrouter)
+    llm_router = LLMRouter(ollama=ollama, gemini=gemini, claude=claude, openrouter=openrouter)
 
     # Log provider availability
     ollama_ok = await ollama.health_check()
     logger.info(f"Ollama: {'available' if ollama_ok else 'unavailable'}")
+    logger.info(f"Gemini: {'configured' if settings.gemini_api_key else 'not configured'} (model: {settings.gemini_model})")
     logger.info(f"Claude: {'configured' if settings.claude_api_key else 'not configured'}")
     logger.info(f"OpenRouter: {'configured' if settings.openrouter_api_key else 'not configured'}")
 

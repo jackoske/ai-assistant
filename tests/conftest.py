@@ -73,6 +73,25 @@ def mock_claude_provider():
 
 
 @pytest.fixture
+def mock_gemini_provider():
+    """Create mock Gemini provider."""
+    provider = MagicMock()
+    provider.name = "gemini"
+    provider.health_check = AsyncMock(return_value=True)
+    provider.chat = AsyncMock(
+        return_value=LLMResponse(
+            content="Gemini response",
+            model="gemini-2.5-flash",
+            provider="gemini",
+            prompt_tokens=40,
+            completion_tokens=80,
+        )
+    )
+    provider.close = AsyncMock()
+    return provider
+
+
+@pytest.fixture
 def mock_openrouter_provider():
     """Create mock OpenRouter provider."""
     provider = MagicMock()

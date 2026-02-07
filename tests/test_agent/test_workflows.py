@@ -227,6 +227,8 @@ class TestBuildReactPrompt:
         prompt = build_react_prompt("tool1 - description", max_iterations=5)
         assert "tool1" in prompt
         assert "5 tool calls" in prompt
+        assert "### Example" in prompt
+        assert "NEVER make up" in prompt
 
     def test_prompt_with_workflow(self):
         wf = Workflow(

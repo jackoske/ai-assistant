@@ -7,37 +7,44 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .workflows import Workflow
 
-REACT_SUFFIX = """
-
-## Tool Use
-
-You can use tools by outputting a special tag. To call a tool, write:
-
-[TOOL: tool_name] argument
-
-You will receive the tool's result, then you can reason further and call another tool or provide a final answer.
-
-When you have enough information to answer, write:
-
-[ANSWER] your final response to the user
-
-### Available Tools:
-{tool_list}
-{workflow_hint}
-### Rules:
-- Call ONE tool at a time, then wait for the result.
-- After receiving a tool result, reason about it before calling another tool or answering.
-- Use at most {max_iterations} tool calls.
-- If a tool fails, try a different approach or answer with what you know.
-- Always end with [ANSWER] to provide your final response.
-"""
+REACT_SUFFIX = (
+    "\n\n## Tool Use\n\n"
+    "You have access to real tools that execute actions. "
+    "To call a tool, you MUST write EXACTLY this format:\n\n"
+    "[TOOL: tool_name] argument\n\n"
+    "You will then receive the real result from that tool. "
+    "After receiving the result, you can call another tool or provide your final answer.\n\n"
+    "When you are ready to answer, write EXACTLY:\n\n"
+    "[ANSWER] your final response to the user\n\n"
+    "### Available Tools:\n"
+    "{tool_list}\n\n"
+    "### Example\n\n"
+    "User: What is the weather in Tokyo?\n"
+    "Assistant: I'll search for the current weather in Tokyo.\n"
+    "[TOOL: web_search] current weather in Tokyo\n\n"
+    "User: [TOOL RESULT: web_search]\n"
+    "1. Tokyo weather today - 15C, partly cloudy\n\n"
+    "Assistant: Based on the search results, I can now answer.\n"
+    "[ANSWER] The current weather in Tokyo is 15C and partly cloudy.\n\n"
+    "### End of Example\n\n"
+    "{workflow_hint}"
+    "### Rules:\n"
+    "- Call ONE tool at a time, then wait for the result.\n"
+    "- You MUST use the exact format: [TOOL: name] argument\n"
+    "- NEVER make up or simulate tool results. Wait for the real result.\n"
+    "- NEVER say a tool is unavailable. All listed tools above are available.\n"
+    "- After receiving a tool result, reason about it before calling another tool or answering.\n"
+    "- Use at most {max_iterations} tool calls.\n"
+    "- If a tool fails, try a different approach or answer with what you know.\n"
+    "- Always end with [ANSWER] to provide your final response.\n"
+)
 
 
 def build_workflow_hint(workflow: Workflow | None) -> str:
     """Format a workflow hint for injection into the system prompt."""
     if not workflow or not workflow.prompt_hint:
         return ""
-    return f"\n{workflow.prompt_hint}\n"
+    return f"\n{workflow.prompt_hint}\n\n"
 
 
 def build_react_prompt(

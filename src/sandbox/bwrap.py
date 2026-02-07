@@ -9,7 +9,6 @@ from src.config import settings
 
 logger = logging.getLogger(__name__)
 
-MAX_OUTPUT_CHARS = 4000
 
 # Forbidden patterns for fallback (non-bwrap) execution
 PYTHON_FORBIDDEN = [
@@ -120,7 +119,7 @@ async def bwrap_exec(
         timeout: Execution timeout in seconds.
 
     Returns:
-        Execution output (stdout + stderr), truncated to MAX_OUTPUT_CHARS.
+        Execution output (stdout + stderr).
     """
     if timeout is None:
         timeout = settings.project_exec_timeout_seconds
@@ -232,9 +231,5 @@ def _format_output(stdout: bytes, stderr: bytes, returncode: int | None) -> str:
         parts.append(f"Exit code: {returncode}")
 
     result = "\n".join(parts) if parts else "(no output)"
-
-    # Truncate to limit
-    if len(result) > MAX_OUTPUT_CHARS:
-        result = result[:MAX_OUTPUT_CHARS] + "\n... (truncated)"
 
     return result

@@ -38,6 +38,20 @@ class TestFullMessageFlow:
         )
         mock_ollama.close = AsyncMock()
 
+        mock_gemini = MagicMock()
+        mock_gemini.name = "gemini"
+        mock_gemini.health_check = AsyncMock(return_value=True)
+        mock_gemini.chat = AsyncMock(
+            return_value=LLMResponse(
+                content="Gemini response",
+                model="gemini-2.5-flash",
+                provider="gemini",
+                prompt_tokens=40,
+                completion_tokens=80,
+            )
+        )
+        mock_gemini.close = AsyncMock()
+
         mock_claude = MagicMock()
         mock_claude.name = "claude"
         mock_claude.health_check = AsyncMock(return_value=True)
@@ -66,6 +80,7 @@ class TestFullMessageFlow:
 
         return {
             "ollama": mock_ollama,
+            "gemini": mock_gemini,
             "claude": mock_claude,
             "openrouter": mock_openrouter,
         }
@@ -73,12 +88,13 @@ class TestFullMessageFlow:
     async def test_simple_message_flow(self, db, mock_providers, monkeypatch):
         """Test complete flow for a simple message."""
         monkeypatch.setattr("src.llm.router.settings.simple_threshold", 3.0)
-        monkeypatch.setattr("src.llm.router.settings.claude_api_key", "test-key")
+        monkeypatch.setattr("src.llm.router.settings.gemini_api_key", "test-key")
 
         conv_manager = ConversationManager(db)
         scorer = DifficultyScorer()
         router = LLMRouter(
             ollama=mock_providers["ollama"],
+            gemini=mock_providers["gemini"],
             claude=mock_providers["claude"],
             openrouter=mock_providers["openrouter"],
         )
@@ -136,15 +152,16 @@ class TestFullMessageFlow:
         messages = await conv_manager.get_context(conv.id)
         assert len(messages) == 2
 
-    async def test_complex_message_routes_to_claude(self, db, mock_providers, monkeypatch):
-        """Test that complex messages route to Claude."""
+    async def test_complex_message_routes_to_gemini(self, db, mock_providers, monkeypatch):
+        """Test that complex messages route to Gemini."""
         monkeypatch.setattr("src.llm.router.settings.simple_threshold", 3.0)
         monkeypatch.setattr("src.llm.router.settings.complex_threshold", 4.0)
-        monkeypatch.setattr("src.llm.router.settings.claude_api_key", "test-key")
+        monkeypatch.setattr("src.llm.router.settings.gemini_api_key", "test-key")
 
         scorer = DifficultyScorer()
         router = LLMRouter(
             ollama=mock_providers["ollama"],
+            gemini=mock_providers["gemini"],
             claude=mock_providers["claude"],
             openrouter=mock_providers["openrouter"],
         )
@@ -171,7 +188,7 @@ Why might this cause issues with large datasets?"""
         )
 
         assert decision.tier == ProviderTier.PRIMARY
-        assert response.provider == "claude"
+        assert response.provider == "gemini"
 
 
 class TestScoringIntegration:

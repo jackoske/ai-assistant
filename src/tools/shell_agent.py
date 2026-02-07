@@ -33,7 +33,6 @@ PIPE_OPERATORS = frozenset({"|", "||", "&", "&&", ";", ";;"})
 DANGEROUS_ROOT_OPS = frozenset({"rm", "cp", "mv", "chmod", "chown"})
 
 TIMEOUT_SECONDS = 20
-MAX_OUTPUT_CHARS = 4000
 
 
 def sanitize_command(command: str) -> tuple[Optional[str], Optional[str]]:
@@ -181,10 +180,6 @@ async def shell_agent(prompt: str) -> str:
 
     out = (stdout or b"").decode(errors="replace").strip()
     err = (stderr or b"").decode(errors="replace").strip()
-
-    # Truncate long output
-    if len(out) > MAX_OUTPUT_CHARS:
-        out = out[:MAX_OUTPUT_CHARS] + "\n... (truncated)"
 
     parts = [f"$ {sanitized}"]
     if out:
