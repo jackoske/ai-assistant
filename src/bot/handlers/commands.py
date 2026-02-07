@@ -6,6 +6,7 @@ from aiogram.types import Message
 
 from src.bot.access_control import AccessControlManager
 from src.memory.conversation import ConversationManager
+from src.memory.knowledge import KnowledgeBase
 from src.scheduler.engine import TaskScheduler
 
 router = Router(name="commands")
@@ -254,6 +255,57 @@ async def cmd_cancel(
         await message.answer(f"Task #{task_id} cancelled.")
     else:
         await message.answer(f"Task #{task_id} not found or already inactive.")
+
+
+# Memory commands
+
+
+@router.message(Command("memory"))
+async def cmd_memory(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    knowledge_base: KnowledgeBase | None = None,
+) -> None:
+    """Handle /memory [delete <id>] — list or manage stored facts."""
+    tg_user = message.from_user
+    if not tg_user or not knowledge_base or not conv_manager:
+        await message.answer("Memory system not available.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    args = (message.text or "").split()
+
+    # /memory delete <id>
+    if len(args) >= 3 and args[1] == "delete":
+        try:
+            fact_id = int(args[2])
+        except ValueError:
+            await message.answer("Invalid fact ID.")
+            return
+
+        deleted = await knowledge_base.delete_fact(fact_id, user.id)
+        if deleted:
+            await message.answer(f"Fact #{fact_id} deleted.")
+        else:
+            await message.answer(f"Fact #{fact_id} not found.")
+        return
+
+    # /memory — list facts
+    facts = await knowledge_base.list_facts(user.id)
+    if not facts:
+        await message.answer("No stored memories yet. I'll learn about you as we chat!")
+        return
+
+    lines = [f"*Stored Memories ({len(facts)}):*\n"]
+    for f in facts[:20]:
+        conf = f"({f['confidence']:.0%})"
+        lines.append(f"#{f['id']} {conf} {f['fact']}")
+
+    if len(facts) > 20:
+        lines.append(f"\n... and {len(facts) - 20} more")
+
+    lines.append("\nUse /memory delete <id> to remove a fact.")
+    await message.answer("\n".join(lines), parse_mode="Markdown")
 
 
 # Admin commands

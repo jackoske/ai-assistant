@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = Field(default=True)
     scheduler_check_interval_seconds: float = Field(default=60.0)
 
+    # Long-term memory
+    memory_max_facts_per_user: int = Field(default=200)
+    memory_retrieval_top_k: int = Field(default=5)
+    memory_similarity_threshold: float = Field(default=0.4)
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"

@@ -16,6 +16,8 @@ from src.llm.router import LLMRouter
 from src.memory.conversation import ConversationManager
 from src.memory.summarizer import ConversationSummarizer
 from src.scoring.difficulty import DifficultyScorer
+from src.memory.extractor import FactExtractor
+from src.memory.knowledge import KnowledgeBase
 from src.tools.registry import ToolRegistry, tool_registry
 
 logger = logging.getLogger(__name__)
@@ -110,8 +112,23 @@ async def handle_text_message(
         relevant_tools = tool_registry.list_tools()
     tool_desc = tool_registry.tool_descriptions(relevant_tools) if relevant_tools else None
 
+    # Retrieve relevant memories
+    memories_text = None
+    knowledge_base: KnowledgeBase | None = message.bot.get("knowledge_base") if hasattr(message.bot, "get") else None
+    if not knowledge_base:
+        # Try from dispatcher data
+        pass
+    if embed_fn and knowledge_base:
+        try:
+            query_emb = await embed_fn(user_text)
+            if query_emb:
+                relevant_memories = await knowledge_base.retrieve(user.id, query_emb)
+                memories_text = knowledge_base.format_memories(relevant_memories) or None
+        except Exception as e:
+            logger.debug(f"Memory retrieval failed: {e}")
+
     system_prompt = summarizer.build_system_context(
-        summary, task_content, tool_descriptions=tool_desc
+        summary, task_content, tool_descriptions=tool_desc, memories=memories_text
     )
 
     # 6-10. Route to LLM (via ReAct agent or direct)
@@ -195,7 +212,14 @@ async def handle_text_message(
     except Exception:
         await message.answer(response_content, parse_mode=None)
 
-    # 11. Check if summarization is needed
+    # 11. Extract facts for long-term memory (fire-and-forget)
+    fact_extractor: FactExtractor | None = message.bot.get("fact_extractor") if hasattr(message.bot, "get") else None
+    if not fact_extractor:
+        pass  # will be None
+    if fact_extractor:
+        fact_extractor.fire_and_forget(user.id, user_text, response_content)
+
+    # 12. Check if summarization is needed
     try:
         if await summarizer.should_summarize(conv.id):
             logger.info(f"Summarizing conversation {conv.id}")

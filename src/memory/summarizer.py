@@ -201,8 +201,10 @@ Summary:"""
         summary: str | None,
         task_content: str | None = None,
         tool_descriptions: str | None = None,
+        memories: str | None = None,
+        preferences_text: str | None = None,
     ) -> str:
-        """Build system context incorporating summary, task file, and tools.
+        """Build system context incorporating summary, task file, tools, and memories.
 
         Context Engineering: Stable prefix for KV-cache, no timestamps.
 
@@ -210,6 +212,8 @@ Summary:"""
             summary: Conversation summary.
             task_content: Current task file content.
             tool_descriptions: Available tool descriptions.
+            memories: Formatted user memories/facts.
+            preferences_text: Formatted user preferences.
 
         Returns:
             System context string.
@@ -224,6 +228,12 @@ Summary:"""
                 f"\nYou have these tools available. When a user asks to do something "
                 f"a tool can handle, tell them the command to use:\n{tool_descriptions}"
             )
+
+        if memories:
+            parts.append(f"\n{memories}")
+
+        if preferences_text:
+            parts.append(f"\n{preferences_text}")
 
         if summary:
             parts.append(f"\nPrevious conversation summary:\n{summary}")

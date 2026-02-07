@@ -18,6 +18,8 @@ from src.llm.openrouter import OpenRouterProvider
 from src.llm.router import LLMRouter
 from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
+from src.memory.extractor import FactExtractor
+from src.memory.knowledge import KnowledgeBase
 from src.memory.summarizer import ConversationSummarizer
 from src.scheduler.engine import TaskScheduler
 from src.scoring.difficulty import DifficultyScorer
@@ -80,6 +82,10 @@ async def main() -> None:
     else:
         logger.warning("Ollama unavailable — tool embeddings skipped, using all tools in prompts")
 
+    # Initialize knowledge base and fact extractor
+    knowledge_base = KnowledgeBase(db)
+    fact_extractor = FactExtractor(knowledge_base, ollama=ollama)
+
     # Initialize scheduler
     scheduler = TaskScheduler(db)
 
@@ -100,6 +106,8 @@ async def main() -> None:
     dp["tool_registry"] = tool_registry
     dp["embed_fn"] = ollama.embed
     dp["scheduler"] = scheduler
+    dp["knowledge_base"] = knowledge_base
+    dp["fact_extractor"] = fact_extractor
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
