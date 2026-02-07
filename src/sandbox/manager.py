@@ -72,6 +72,13 @@ class WorkspaceManager:
         ".tex",
         ".csv",
         ".log",
+        # Media
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".pdf",
         # Shell/Scripts
         ".sh",
         ".bash",
