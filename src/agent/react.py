@@ -11,6 +11,7 @@ from src.tools.registry import ToolRegistry
 
 from .parser import parse_llm_output
 from .prompts import build_react_prompt
+from .workflows import WorkflowMatcher
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +41,13 @@ class ReactAgent:
         tool_registry: ToolRegistry,
         max_iterations: int | None = None,
         timeout_seconds: float | None = None,
+        workflow_matcher: WorkflowMatcher | None = None,
     ):
         self.llm_router = llm_router
         self.tool_registry = tool_registry
         self.max_iterations = max_iterations or settings.react_max_iterations
         self.timeout_seconds = timeout_seconds or settings.react_timeout_seconds
+        self.workflow_matcher = workflow_matcher or WorkflowMatcher()
 
     async def run(
         self,
@@ -62,10 +65,22 @@ class ReactAgent:
         Returns:
             AgentResult with the final answer and metadata.
         """
-        # Build the tool-augmented system prompt
+        # Detect workflow from the last user message
+        user_message = ""
+        for msg in reversed(messages):
+            if msg.role == "user":
+                user_message = msg.content
+                break
+
+        workflow = self.workflow_matcher.match(user_message)
+        if workflow:
+            logger.info(f"Workflow matched: {workflow.name}")
+
+        # Build the tool-augmented system prompt (with optional workflow hint)
         all_tools = self.tool_registry.list_tools()
         tool_desc = self.tool_registry.tool_descriptions(all_tools)
-        react_prompt = system_prompt + build_react_prompt(tool_desc, self.max_iterations)
+        effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
+        react_prompt = system_prompt + build_react_prompt(tool_desc, effective_max, workflow)
 
         # Working copy of messages — we append tool results as we go
         working_messages = list(messages)
@@ -80,6 +95,7 @@ class ReactAgent:
                     react_prompt,
                     difficulty_score,
                     tool_calls_log,
+                    effective_max,
                 ),
                 timeout=self.timeout_seconds,
             )
@@ -101,9 +117,11 @@ class ReactAgent:
         react_prompt: str,
         difficulty_score,
         tool_calls_log: list[dict],
+        max_iterations: int | None = None,
     ) -> AgentResult:
         """Inner ReAct loop."""
-        for iteration in range(self.max_iterations):
+        effective_max = max_iterations or self.max_iterations
+        for iteration in range(effective_max):
             # Call LLM
             response, decision = await self.llm_router.chat_with_fallback(
                 messages=working_messages,
@@ -172,7 +190,7 @@ class ReactAgent:
 
         return AgentResult(
             answer=parsed.answer or response.content,
-            iterations=self.max_iterations,
+            iterations=effective_max,
             tool_calls=tool_calls_log,
             llm_response=response,
             routing_decision=decision,
