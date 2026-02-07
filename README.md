@@ -1,6 +1,6 @@
 # Telegram AI Bot
 
-Multi-tier LLM routing bot with intelligent difficulty scoring, SQLite memory, and sandboxed file handling.
+Multi-tier LLM routing bot with autonomous tool chaining, persistent memory, sandboxed code execution, and self-improving prompts.
 
 ## Features
 
@@ -8,10 +8,15 @@ Multi-tier LLM routing bot with intelligent difficulty scoring, SQLite memory, a
   - Simple queries → Ollama (local, fast, free)
   - Complex queries → Claude (high quality)
   - Fallback → OpenRouter (backup)
-- **Difficulty Scoring**: AST-based code analysis, keyword detection, context awareness
-- **Persistent Memory**: SQLite with conversation history and summarization
+- **ReAct Agent**: Autonomous multi-step tool chaining with workflow templates
+- **10 Tools**: Web search, web scrape, shell agent, cheat sheets, TTS/STT, code execution, file processing, image generation, project workspaces
+- **Project Workspaces**: Persistent project directories with bubblewrap-sandboxed code execution
+- **Workflow Templates**: Pre-defined tool-chaining hints for common tasks (research, summarize, build & run)
+- **Long-term Memory**: Embedding-based fact retrieval across conversations
+- **Self-improving Prompts**: Learns from corrections and user preferences
+- **Scheduling & Monitoring**: Background reminders, RSS/URL/journal monitoring
+- **Multi-step Planning**: LLM-generated plans with persistent step tracking
 - **Access Control**: Allowlist-only model with admin management
-- **Secure File Handling**: Sandboxed workspaces per user
 
 ## Quick Start
 
@@ -19,51 +24,36 @@ Multi-tier LLM routing bot with intelligent difficulty scoring, SQLite memory, a
 
 ```bash
 cd telegram-ai-bot
-
-# Create virtual environment with uv
 uv venv
-
-# Activate it
 source .venv/bin/activate
 ```
 
 ### 2. Install Dependencies
 
 ```bash
-# Install project with all dependencies
 uv pip install -e ".[dev]"
 ```
 
 ### 3. Configure Environment
 
 ```bash
-# Copy example config
 cp .env.example .env
-
-# Edit with your values
-nano .env  # or vim, code, etc.
+nano .env
 ```
 
 **Required settings in `.env`:**
 
 ```bash
-# Get from @BotFather on Telegram
 TELEGRAM_TOKEN=your_bot_token_here
-
-# Your Telegram user ID (get from @userinfobot on Telegram)
 ADMIN_IDS=[123456789]
 ```
 
 **Optional settings:**
 
 ```bash
-# For complex queries (recommended)
 CLAUDE_API_KEY=your_claude_api_key
-
-# Fallback provider
 OPENROUTER_API_KEY=your_openrouter_api_key
-
-# Local LLM (default: localhost:11434)
+GEMINI_API_KEY=your_gemini_api_key
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.2
 ```
@@ -71,45 +61,26 @@ OLLAMA_MODEL=llama3.2
 ### 4. Run the Bot
 
 ```bash
-# Make sure venv is activated
 source .venv/bin/activate
-
-# Run
 python -m src.main
 ```
 
-You should see:
-```
-Starting Telegram AI Bot...
-Database initialized: ~/telegram-ai-workspace/bot.db
-Admins configured: [123456789]
-Bot initialized. Starting polling...
+### 5. Optional: Install Bubblewrap for Sandboxed Execution
+
+```bash
+# Arch Linux
+sudo pacman -S bubblewrap
+
+# Ubuntu/Debian
+sudo apt install bubblewrap
 ```
 
-### 5. Test the Bot
-
-Message your bot on Telegram:
-- `/start` - Get started
-- `/help` - See all commands
-- Send any message to chat with AI
+The bot falls back to Python-level validation if bwrap is not installed.
 
 ## Running Tests
 
 ```bash
-# Activate venv
-source .venv/bin/activate
-
-# Run all tests
-pytest
-
-# Run with verbose output
-pytest -v
-
-# Run with coverage
-pytest --cov=src
-
-# Run specific test file
-pytest tests/test_scoring/test_difficulty.py -v
+uv run python -m pytest tests/ -v
 ```
 
 ## Bot Commands
@@ -121,75 +92,149 @@ pytest tests/test_scoring/test_difficulty.py -v
 | `/help` | Show help message |
 | `/clear` | Clear conversation history |
 | `/stats` | View usage statistics |
+| `/tools` | List all available tools |
+
+### Tool Commands
+| Command | Description |
+|---------|-------------|
+| `/web <query>` | Search the web |
+| `/scrape <url>` | Scrape a webpage |
+| `/agent <command>` | Run a shell command |
+| `/cheat <command>` | Cheat sheet from cheat.sh |
+| `/tts <text>` | Text to speech |
+| `/exec <code>` | Execute Python/JS code |
+| `/imagine <prompt>` | Generate an image |
+| `/project <cmd>` | Manage project workspaces |
+
+### Project Sub-commands
+| Sub-command | Description |
+|-------------|-------------|
+| `create <name> [desc]` | Create and activate a project |
+| `delete <name>` | Delete a project and its files |
+| `list` | List all projects |
+| `switch <name>` | Set active project |
+| `files` | List files in active project |
+| `write <file>\n<code>` | Write a file |
+| `read <file>` | Read a file |
+| `run <file>` | Execute via bwrap sandbox |
+| `exec <code>` | Execute inline code |
+
+### Scheduling & Monitoring
+| Command | Description |
+|---------|-------------|
+| `/remind <time> <desc>` | Set a reminder |
+| `/tasks` | List active tasks |
+| `/cancel <id>` | Cancel a task |
+| `/monitor <type> <target>` | Monitor URL/RSS/journal |
+| `/monitors` | List active monitors |
+| `/unmonitor <id>` | Remove a monitor |
+
+### Memory & Planning
+| Command | Description |
+|---------|-------------|
+| `/memory` | View stored facts |
+| `/memory delete <id>` | Delete a fact |
+| `/preferences` | View learned preferences |
+| `/plan <goal>` | Create a multi-step plan |
 
 ### Admin Commands
 | Command | Description |
 |---------|-------------|
 | `/allow <user_id> [reason]` | Add user to allowlist |
 | `/revoke <user_id>` | Remove user from allowlist |
-| `/users` | List all allowed users |
-| `/admins` | List all admins |
+| `/users` | List allowed users |
+| `/admins` | List admins |
 
-## Project Structure
+## Architecture
 
 ```
 telegram-ai-bot/
 ├── src/
-│   ├── main.py                 # Entry point
-│   ├── config.py               # Pydantic settings
+│   ├── main.py                    # Entry point
+│   ├── config.py                  # Pydantic settings
+│   ├── agent/
+│   │   ├── react.py               # ReAct agent loop
+│   │   ├── parser.py              # [TOOL:] / [ANSWER] parser
+│   │   ├── prompts.py             # System prompt construction
+│   │   ├── workflows.py           # Workflow templates + matcher
+│   │   ├── planner.py             # Multi-step plan manager
+│   │   └── plan_models.py         # Plan/PlanStep dataclasses
 │   ├── bot/
-│   │   ├── access_control.py   # Allowlist middleware
-│   │   └── handlers/           # Telegram handlers
+│   │   ├── access_control.py      # Allowlist middleware
+│   │   └── handlers/              # Telegram command + message handlers
 │   ├── llm/
-│   │   ├── ollama.py           # Local LLM
-│   │   ├── claude.py           # Claude API
-│   │   ├── openrouter.py       # Fallback
-│   │   └── router.py           # Intelligent routing
+│   │   ├── ollama.py              # Local LLM provider
+│   │   ├── claude.py              # Claude API provider
+│   │   ├── openrouter.py          # Fallback provider
+│   │   └── router.py              # Difficulty-based routing
 │   ├── scoring/
-│   │   ├── difficulty.py       # Main scorer
-│   │   ├── text_analyzer.py    # Text complexity
-│   │   ├── code_analyzer.py    # AST analysis
-│   │   └── meta_router.py      # LLM-based routing
+│   │   ├── difficulty.py          # Heuristic difficulty scorer
+│   │   ├── text_analyzer.py       # Text complexity analysis
+│   │   ├── code_analyzer.py       # AST-based code analysis
+│   │   └── meta_router.py         # LLM-based routing (optional)
 │   ├── memory/
-│   │   ├── database.py         # SQLite manager
-│   │   ├── conversation.py     # Context CRUD
-│   │   └── summarizer.py       # Ollama summarization
-│   └── sandbox/
-│       ├── manager.py          # Workspace security
-│       └── file_handler.py     # File downloads
-├── tests/                      # Test suite (109 tests)
-├── .env.example                # Example config
-└── pyproject.toml              # Dependencies
+│   │   ├── database.py            # SQLite manager + migrations
+│   │   ├── conversation.py        # Conversation CRUD
+│   │   ├── summarizer.py          # Conversation summarization
+│   │   ├── knowledge.py           # Embedding-based fact store
+│   │   ├── extractor.py           # Fact extraction from chats
+│   │   ├── preferences.py         # User preference manager
+│   │   ├── correction_tracker.py  # Self-correction learning
+│   │   └── migrations/            # Auto-discovered SQL migrations
+│   ├── sandbox/
+│   │   ├── manager.py             # Workspace security
+│   │   ├── file_handler.py        # Telegram file downloads
+│   │   ├── bwrap.py               # Bubblewrap sandbox wrapper
+│   │   └── project_manager.py     # Project CRUD + file ops
+│   ├── tools/
+│   │   ├── registry.py            # Tool registry + semantic selection
+│   │   ├── web_search.py          # Web search via DuckDuckGo
+│   │   ├── web_scrape.py          # Web scraping + readability
+│   │   ├── shell_agent.py         # Sanitized shell execution
+│   │   ├── cheat.py               # cheat.sh integration
+│   │   ├── tts.py                 # Text-to-speech (Gemini)
+│   │   ├── stt.py                 # Speech-to-text (Gemini)
+│   │   ├── code_exec.py           # Stateless code execution
+│   │   ├── file_processor.py      # File analysis + OCR
+│   │   ├── image_gen.py           # Image generation (Gemini)
+│   │   └── project.py             # Project workspace tool
+│   ├── scheduler/
+│   │   └── engine.py              # Background task scheduler
+│   └── monitor/
+│       └── engine.py              # URL/RSS/journal monitoring
+├── tests/                         # 416 tests
+├── .env.example
+└── pyproject.toml
 ```
 
-## How Routing Works
+## How It Works
 
+### Routing
 1. **Heuristic Scoring** (<10ms): Analyzes keywords, code complexity, context size
-2. **Difficulty Classification**:
-   - Score < 3.0 → Simple → Ollama
-   - Score ≥ 4.0 → Complex → Claude
-3. **Fallback Chain**: If primary fails → try next provider
-4. **Meta-routing** (optional): Uses Ollama to classify ambiguous queries
+2. **Difficulty Classification**: Score < 3.0 → Ollama, Score ≥ 4.0 → Claude
+3. **Fallback Chain**: Primary fails → next provider
+
+### ReAct Agent
+The agent autonomously chains tools using `[TOOL: name] argument` / `[ANSWER]` tags. Workflow templates detect common patterns and inject step-by-step hints into the system prompt:
+
+| Workflow | Trigger | Tool Chain |
+|----------|---------|------------|
+| Research & Summarize | "summarize this URL" | web_scrape → answer |
+| Web Research | "research X", "find out about X" | web_search → web_scrape → answer |
+| Build & Run | "create a project and run it" | project create → write → run |
+| Shell Task | "check disk space" | shell_agent → answer |
+
+### Project Workspaces
+Users create named projects with persistent files. Code execution happens inside bubblewrap namespaces (`--unshare-all`) with network isolation, read-only system mounts, and a clean environment — no API keys leak.
 
 ## Requirements
 
 - Python 3.12+
-- [uv](https://github.com/astral-sh/uv) (recommended) or pip
-- Ollama running locally (for local inference)
+- [uv](https://github.com/astral-sh/uv)
+- Ollama running locally (for local inference + embeddings)
 - Telegram Bot Token (from @BotFather)
-
-## Optional: Setup Ollama
-
-```bash
-# Install Ollama (macOS/Linux)
-curl -fsSL https://ollama.com/install.sh | sh
-
-# Pull a model
-ollama pull llama3.2
-
-# Verify it's running
-curl http://localhost:11434/api/tags
-```
+- Optional: `bubblewrap` for sandboxed code execution
+- Optional: Gemini API key for TTS/STT/image gen
 
 ## License
 
