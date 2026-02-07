@@ -16,8 +16,10 @@ from src.llm.router import LLMRouter
 from src.memory.conversation import ConversationManager
 from src.memory.summarizer import ConversationSummarizer
 from src.scoring.difficulty import DifficultyScorer
+from src.memory.correction_tracker import CorrectionTracker
 from src.memory.extractor import FactExtractor
 from src.memory.knowledge import KnowledgeBase
+from src.memory.preferences import PreferenceManager
 from src.tools.registry import ToolRegistry, tool_registry
 
 logger = logging.getLogger(__name__)
@@ -91,17 +93,35 @@ async def handle_text_message(
     )
     conv = await conv_manager.get_or_create_conversation(user.id)
 
-    # 2. Store user message (append-only)
+    # 2. Check for corrections before storing
+    correction_tracker: CorrectionTracker | None = message.bot.get("correction_tracker") if hasattr(message.bot, "get") else None
+    if correction_tracker:
+        prev_context = await conv_manager.get_context(conv.id, limit=2)
+        prev_user = None
+        prev_assistant = None
+        for msg in reversed(prev_context):
+            if msg.role == "assistant" and prev_assistant is None:
+                prev_assistant = msg.content
+            elif msg.role == "user" and prev_user is None:
+                prev_user = msg.content
+        try:
+            await correction_tracker.check_for_correction(
+                user.id, user_text, prev_user, prev_assistant
+            )
+        except Exception as e:
+            logger.debug(f"Correction check failed: {e}")
+
+    # 3. Store user message (append-only)
     await conv_manager.add_message(conv.id, "user", user_text)
 
-    # 3. Get conversation context
+    # 4. Get conversation context
     context = await conv_manager.get_context(conv.id)
 
-    # 4. Score difficulty
+    # 5. Score difficulty
     score = scorer.score(user_text, context=context[:-1])  # Exclude current msg from context scoring
     logger.info(f"User {tg_user.id}: score={score.total:.2f} ({score})")
 
-    # 5. Build system prompt with summary and relevant tools
+    # 6. Build system prompt with summary and relevant tools
     summary = await conv_manager.get_summary(conv.id)
     task_content = await conv_manager.get_task_file(user.id, "current_task.md")
 
@@ -127,8 +147,19 @@ async def handle_text_message(
         except Exception as e:
             logger.debug(f"Memory retrieval failed: {e}")
 
+    # Retrieve user preferences
+    preferences_text = None
+    pref_manager: PreferenceManager | None = message.bot.get("preference_manager") if hasattr(message.bot, "get") else None
+    if pref_manager:
+        try:
+            prefs = await pref_manager.get_preferences(user.id)
+            preferences_text = pref_manager.format_preferences(prefs) or None
+        except Exception as e:
+            logger.debug(f"Preference retrieval failed: {e}")
+
     system_prompt = summarizer.build_system_context(
-        summary, task_content, tool_descriptions=tool_desc, memories=memories_text
+        summary, task_content, tool_descriptions=tool_desc,
+        memories=memories_text, preferences_text=preferences_text,
     )
 
     # 6-10. Route to LLM (via ReAct agent or direct)

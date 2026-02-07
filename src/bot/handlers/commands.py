@@ -8,6 +8,7 @@ from src.bot.access_control import AccessControlManager
 from src.memory.conversation import ConversationManager
 from src.agent.planner import PlanManager
 from src.memory.knowledge import KnowledgeBase
+from src.memory.preferences import PreferenceManager
 from src.monitor.engine import MonitorEngine
 from src.scheduler.engine import TaskScheduler
 
@@ -361,6 +362,49 @@ async def cmd_plan(
             return
 
     await message.answer(plan.format_status(), parse_mode="Markdown")
+
+
+# Preference commands
+
+
+@router.message(Command("preferences"))
+async def cmd_preferences(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    preference_manager: PreferenceManager | None = None,
+) -> None:
+    """Handle /preferences — view or clear learned preferences."""
+    tg_user = message.from_user
+    if not tg_user or not preference_manager or not conv_manager:
+        await message.answer("Preferences not available.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    args = (message.text or "").split()
+
+    # /preferences delete <key>
+    if len(args) >= 3 and args[1] == "delete":
+        key = args[2]
+        deleted = await preference_manager.delete_preference(user.id, key)
+        if deleted:
+            await message.answer(f"Preference '{key}' deleted.")
+        else:
+            await message.answer(f"Preference '{key}' not found.")
+        return
+
+    # /preferences — list
+    prefs = await preference_manager.get_preferences(user.id)
+    if not prefs:
+        await message.answer("No learned preferences yet. I'll learn from your corrections!")
+        return
+
+    lines = [f"*Learned Preferences ({len(prefs)}):*\n"]
+    for p in prefs:
+        conf = f"({p['confidence']:.0%})"
+        lines.append(f"{conf} {p['key']}: {p['value']}")
+
+    lines.append("\nUse /preferences delete <key> to remove one.")
+    await message.answer("\n".join(lines), parse_mode="Markdown")
 
 
 # Monitor commands

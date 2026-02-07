@@ -20,8 +20,10 @@ from src.agent.planner import PlanManager
 from src.monitor.engine import MonitorEngine
 from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
+from src.memory.correction_tracker import CorrectionTracker
 from src.memory.extractor import FactExtractor
 from src.memory.knowledge import KnowledgeBase
+from src.memory.preferences import PreferenceManager
 from src.memory.summarizer import ConversationSummarizer
 from src.scheduler.engine import TaskScheduler
 from src.scoring.difficulty import DifficultyScorer
@@ -84,9 +86,11 @@ async def main() -> None:
     else:
         logger.warning("Ollama unavailable — tool embeddings skipped, using all tools in prompts")
 
-    # Initialize knowledge base and fact extractor
+    # Initialize knowledge base, fact extractor, preferences, and correction tracker
     knowledge_base = KnowledgeBase(db)
     fact_extractor = FactExtractor(knowledge_base, ollama=ollama)
+    preference_manager = PreferenceManager(db)
+    correction_tracker = CorrectionTracker(db, preference_manager, ollama=ollama)
 
     # Initialize plan manager
     plan_manager = PlanManager(db, llm_router, tool_registry)
@@ -118,6 +122,8 @@ async def main() -> None:
     dp["fact_extractor"] = fact_extractor
     dp["plan_manager"] = plan_manager
     dp["monitor_engine"] = monitor_engine
+    dp["preference_manager"] = preference_manager
+    dp["correction_tracker"] = correction_tracker
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
