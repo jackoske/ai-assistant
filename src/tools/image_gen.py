@@ -44,6 +44,9 @@ async def image_gen(prompt: str) -> str:
         ],
         "generationConfig": {
             "responseModalities": ["TEXT", "IMAGE"],
+            "imageConfig": {
+                "aspectRatio": "1:1",
+            },
         },
     }
 

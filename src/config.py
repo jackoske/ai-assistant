@@ -82,7 +82,7 @@ class Settings(BaseSettings):
 
     # Image generation
     image_gen_enabled: bool = Field(default=True)
-    image_gen_model: str = Field(default="gemini-2.0-flash-exp")
+    image_gen_model: str = Field(default="gemini-2.5-flash-image")
 
     @property
     def inbox_path(self) -> Path:
