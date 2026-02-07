@@ -31,83 +31,84 @@ async def image_gen(prompt: str) -> str:
     if not prompt:
         return "Please provide a description of the image to generate."
 
-    model = settings.image_gen_model
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={settings.gemini_api_key}"
-
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": f"Generate an image: {prompt}"}
-                ]
+    # Try Gemini if key is set
+    gemini_error = None
+    if settings.gemini_api_key:
+        try:
+            model = settings.image_gen_model
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={settings.gemini_api_key}"
+            
+            payload = {
+                "contents": [{"parts": [{"text": f"Generate an image: {prompt}"}]}],
+                "generationConfig": {
+                    "responseModalities": ["TEXT", "IMAGE"],
+                    "imageConfig": {"aspectRatio": "1:1"},
+                },
             }
-        ],
-        "generationConfig": {
-            "responseModalities": ["TEXT", "IMAGE"],
-            "imageConfig": {
-                "aspectRatio": "1:1",
-            },
-        },
-    }
 
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(url, json=payload)
+                
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get("candidates", [])
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    for part in parts:
+                        if "inlineData" in part:
+                            inline = part["inlineData"]
+                            mime_type = inline.get("mimeType", "image/png")
+                            image_b64 = inline.get("data", "")
+                            
+                            if image_b64:
+                                ext_map = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+                                ext = ext_map.get(mime_type, ".png")
+                                
+                                output_dir = settings.output_path
+                                output_dir.mkdir(parents=True, exist_ok=True)
+                                
+                                import time
+                                filename = f"generated_gemini_{int(time.time())}{ext}"
+                                output_path = output_dir / filename
+                                
+                                output_path.write_bytes(base64.b64decode(image_b64))
+                                logger.info(f"Generated image via Gemini: {output_path}")
+                                return str(output_path)
+            else:
+                gemini_error = f"Gemini error {resp.status_code}"
+                
+        except Exception as e:
+            gemini_error = str(e)
+            logger.warning(f"Gemini image gen failed: {e}")
+
+    # Fallback to Pollinations.ai (Free, No Key)
+    logger.info(f"Falling back to Pollinations.ai (Gemini error: {gemini_error})")
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(url, json=payload)
-
-        if resp.status_code == 429:
-            return "Image generation rate limited. Please wait a minute and try again."
-        if resp.status_code != 200:
-            return f"Image generation failed (HTTP {resp.status_code}). Please try again later."
-
-        data = resp.json()
-
-        # Extract image data from response
-        candidates = data.get("candidates", [])
-        if not candidates:
-            return "No image generated."
-
-        parts = candidates[0].get("content", {}).get("parts", [])
-        for part in parts:
-            if "inlineData" in part:
-                inline = part["inlineData"]
-                mime_type = inline.get("mimeType", "image/png")
-                image_b64 = inline.get("data", "")
-
-                if not image_b64:
-                    continue
-
-                # Determine extension
-                ext_map = {
-                    "image/png": ".png",
-                    "image/jpeg": ".jpg",
-                    "image/webp": ".webp",
-                }
-                ext = ext_map.get(mime_type, ".png")
-
-                # Save to output directory
-                output_dir = settings.output_path
-                output_dir.mkdir(parents=True, exist_ok=True)
-
-                import time
-                filename = f"generated_{int(time.time())}{ext}"
-                output_path = output_dir / filename
-
-                image_bytes = base64.b64decode(image_b64)
-                output_path.write_bytes(image_bytes)
-
-                logger.info(f"Generated image: {output_path}")
-                return str(output_path)
-
-        # No image in response, return any text
-        for part in parts:
-            if "text" in part:
-                return f"Model response (no image): {part['text']}"
-
-        return "No image generated. The model may not support image generation."
+        import urllib.parse
+        encoded_prompt = urllib.parse.quote(prompt)
+        
+        pollinations_url = f"https://pollinations.ai/p/{encoded_prompt}"
+        
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(pollinations_url, follow_redirects=True)
+            
+        if resp.status_code == 200:
+            output_dir = settings.output_path
+            output_dir.mkdir(parents=True, exist_ok=True)
+            
+            import time
+            filename = f"generated_pollinations_{int(time.time())}.jpg"
+            output_path = output_dir / filename
+            output_path.write_bytes(resp.content)
+            
+            logger.info(f"Generated image via Pollinations: {output_path}")
+            return str(output_path)
+        else:
+            return f"Pollinations failed (HTTP {resp.status_code}). Previous Gemini error: {gemini_error}"
 
     except Exception as e:
-        logger.error(f"Image generation error: {e}")
-        return f"Image generation failed: {e}"
+        logger.error(f"Pollinations image gen failed: {e}")
+        return f"Image generation failed. Gemini: {gemini_error}. Pollinations: {e}"
 
 
 def register():
