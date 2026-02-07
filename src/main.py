@@ -17,6 +17,7 @@ from src.llm.ollama import OllamaProvider
 from src.llm.openrouter import OpenRouterProvider
 from src.llm.router import LLMRouter
 from src.agent.planner import PlanManager
+from src.monitor.engine import MonitorEngine
 from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
 from src.memory.extractor import FactExtractor
@@ -90,6 +91,9 @@ async def main() -> None:
     # Initialize plan manager
     plan_manager = PlanManager(db, llm_router, tool_registry)
 
+    # Initialize monitor engine
+    monitor_engine = MonitorEngine(db)
+
     # Initialize scheduler
     scheduler = TaskScheduler(db)
 
@@ -113,6 +117,7 @@ async def main() -> None:
     dp["knowledge_base"] = knowledge_base
     dp["fact_extractor"] = fact_extractor
     dp["plan_manager"] = plan_manager
+    dp["monitor_engine"] = monitor_engine
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
@@ -131,15 +136,18 @@ async def main() -> None:
     ]:
         path.mkdir(parents=True, exist_ok=True)
 
-    # Start scheduler with bot reference
+    # Start background engines with bot reference
     scheduler.bot = bot
     await scheduler.start()
+    monitor_engine.bot = bot
+    await monitor_engine.start()
 
     logger.info("Bot initialized. Starting polling...")
 
     try:
         await dp.start_polling(bot, allowed_updates=["message"])
     finally:
+        await monitor_engine.stop()
         await scheduler.stop()
         await llm_router.close()
         await bot.session.close()

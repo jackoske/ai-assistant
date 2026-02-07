@@ -8,6 +8,7 @@ from src.bot.access_control import AccessControlManager
 from src.memory.conversation import ConversationManager
 from src.agent.planner import PlanManager
 from src.memory.knowledge import KnowledgeBase
+from src.monitor.engine import MonitorEngine
 from src.scheduler.engine import TaskScheduler
 
 router = Router(name="commands")
@@ -360,6 +361,114 @@ async def cmd_plan(
             return
 
     await message.answer(plan.format_status(), parse_mode="Markdown")
+
+
+# Monitor commands
+
+
+@router.message(Command("monitor"))
+async def cmd_monitor(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    monitor_engine: MonitorEngine | None = None,
+) -> None:
+    """Handle /monitor <type> <target> [interval] — set up a monitor."""
+    tg_user = message.from_user
+    if not tg_user or not monitor_engine or not conv_manager:
+        await message.answer("Monitoring not available.")
+        return
+
+    args = (message.text or "").split()
+    if len(args) < 3:
+        await message.answer(
+            "Usage: /monitor <type> <target> [interval\\_minutes]\n\n"
+            "Types:\n"
+            "  url <url> — Monitor a URL for changes\n"
+            "  rss <feed\\_url> — Monitor RSS feed for new items\n"
+            "  journal <unit> — Monitor systemd journal for errors\n\n"
+            "Example: /monitor url https://example.com 30",
+            parse_mode="Markdown",
+        )
+        return
+
+    monitor_type = args[1].lower()
+    target = args[2]
+    interval = int(args[3]) if len(args) > 3 and args[3].isdigit() else 60
+
+    if monitor_type not in ("url", "rss", "journal"):
+        await message.answer("Invalid type. Use: url, rss, or journal")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+
+    config = {}
+    if monitor_type == "url":
+        config = {"url": target}
+    elif monitor_type == "rss":
+        config = {"feed_url": target, "keywords": []}
+    elif monitor_type == "journal":
+        config = {"unit": target, "pattern": "error"}
+
+    monitor = await monitor_engine.add_monitor(user.id, monitor_type, config, interval)
+    await message.answer(f"Monitor #{monitor.id} created: {monitor.format_status()}")
+
+
+@router.message(Command("monitors"))
+async def cmd_monitors(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    monitor_engine: MonitorEngine | None = None,
+) -> None:
+    """Handle /monitors — list active monitors."""
+    tg_user = message.from_user
+    if not tg_user or not monitor_engine or not conv_manager:
+        await message.answer("Monitoring not available.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    monitors = await monitor_engine.list_monitors(user.id)
+
+    if not monitors:
+        await message.answer("No active monitors.")
+        return
+
+    lines = ["*Active Monitors:*\n"]
+    for m in monitors:
+        lines.append(f"#{m.id} {m.format_status()}")
+
+    await message.answer("\n".join(lines), parse_mode="Markdown")
+
+
+@router.message(Command("unmonitor"))
+async def cmd_unmonitor(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    monitor_engine: MonitorEngine | None = None,
+) -> None:
+    """Handle /unmonitor <id> — remove a monitor."""
+    tg_user = message.from_user
+    if not tg_user or not monitor_engine or not conv_manager:
+        await message.answer("Monitoring not available.")
+        return
+
+    args = (message.text or "").split()
+    if len(args) < 2:
+        await message.answer("Usage: /unmonitor <monitor\\_id>", parse_mode="Markdown")
+        return
+
+    try:
+        monitor_id = int(args[1])
+    except ValueError:
+        await message.answer("Invalid monitor ID.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    removed = await monitor_engine.remove_monitor(monitor_id, user.id)
+
+    if removed:
+        await message.answer(f"Monitor #{monitor_id} removed.")
+    else:
+        await message.answer(f"Monitor #{monitor_id} not found.")
 
 
 # Admin commands

@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     planning_enabled: bool = Field(default=True)
     planning_max_steps: int = Field(default=10)
 
+    # Monitoring
+    monitor_enabled: bool = Field(default=True)
+    monitor_check_interval_seconds: float = Field(default=300.0)
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"
