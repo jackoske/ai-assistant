@@ -1,4 +1,4 @@
-"""Async shell agent with integrated command sanitization."""
+"""Async shell agent with integrated command sanitization and NL translation."""
 
 import asyncio
 import logging
@@ -7,6 +7,9 @@ import shlex
 from typing import Optional
 
 from src.tools.registry import Tool, tool_registry
+
+# Lazy-loaded Ollama reference for NL→command translation
+_ollama = None
 
 logger = logging.getLogger(__name__)
 
@@ -94,15 +97,70 @@ def sanitize_command(command: str) -> tuple[Optional[str], Optional[str]]:
     return command, None
 
 
+NL_TRANSLATE_PROMPT = (
+    "Translate this request into a single Linux shell command. "
+    "Reply with ONLY the command, nothing else. No explanations. "
+    "If you cannot translate it, reply with exactly: CANNOT\n\n"
+    "Request: {request}"
+)
+
+
+async def _translate_nl_to_command(text: str) -> str | None:
+    """Use Ollama to translate natural language to a shell command."""
+    global _ollama
+    if _ollama is None:
+        try:
+            from src.llm.ollama import OllamaProvider
+            _ollama = OllamaProvider()
+        except Exception:
+            return None
+
+    try:
+        from src.llm.base import Message as LLMMessage
+        response = await _ollama.chat(
+            messages=[LLMMessage(role="user", content=NL_TRANSLATE_PROMPT.format(request=text))],
+            max_tokens=100,
+            temperature=0.1,
+        )
+        result = response.content.strip()
+        # Strip markdown code fences the LLM might add
+        if result.startswith("```") and result.endswith("```"):
+            result = result[3:-3].strip()
+            if "\n" in result:
+                result = result.split("\n", 1)[1].strip()
+        if result.startswith("`") and result.endswith("`"):
+            result = result[1:-1].strip()
+        if not result or result.upper() == "CANNOT":
+            return None
+        return result
+    except Exception as e:
+        logger.debug(f"NL translation failed: {e}")
+        return None
+
+
 async def shell_agent(prompt: str) -> str:
-    """Execute a sanitized shell command asynchronously."""
+    """Execute a sanitized shell command asynchronously.
+
+    If the input isn't a valid command, tries to translate it from
+    natural language via Ollama before giving up.
+    """
     prompt = (prompt or "").strip()
     if not prompt:
         return "No command provided."
 
+    # First try: direct sanitization (user gave a real command)
     sanitized, error = sanitize_command(prompt)
+
+    # Second try: NL translation via Ollama
     if not sanitized:
-        return f"Command rejected: {error}"
+        logger.info(f"Direct sanitize failed ({error}), trying NL translation: {prompt!r}")
+        translated = await _translate_nl_to_command(prompt)
+        if translated:
+            logger.info(f"NL translated: {prompt!r} -> {translated!r}")
+            sanitized, error = sanitize_command(translated)
+
+    if not sanitized:
+        return f"Command rejected: {error}\nTip: try sending the exact command, e.g. /agent date"
 
     logger.info(f"Shell agent executing: {sanitized!r}")
 
@@ -145,6 +203,6 @@ def register():
         name="shell_agent",
         description="Execute shell commands safely and return output",
         function=shell_agent,
-        triggers=["cmd:", "shell", "run command", "execute"],
+        triggers=["cmd:", "shell", "run command", "execute", "agent"],
         command="agent",
     ))
