@@ -1,0 +1,187 @@
+"""Ollama LLM provider implementation."""
+
+import json
+import logging
+from collections.abc import AsyncIterator
+
+import httpx
+
+from src.config import settings
+
+from .base import LLMProvider, LLMResponse, Message
+from .exceptions import ContextLengthError, ProviderUnavailableError
+
+logger = logging.getLogger(__name__)
+
+
+class OllamaProvider(LLMProvider):
+    """Ollama local LLM provider."""
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        model: str | None = None,
+        timeout: float | None = None,
+    ):
+        self.base_url = (base_url or settings.ollama_base_url).rstrip("/")
+        self.model = model or settings.ollama_model
+        self.timeout = timeout or settings.llm_timeout_seconds
+        self._client: httpx.AsyncClient | None = None
+
+    @property
+    def name(self) -> str:
+        return "ollama"
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        """Get or create the HTTP client."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(self.timeout),
+            )
+        return self._client
+
+    def _build_messages(
+        self, messages: list[Message], system_prompt: str | None
+    ) -> list[dict]:
+        """Build the messages payload for Ollama."""
+        result = []
+        if system_prompt:
+            result.append({"role": "system", "content": system_prompt})
+        for msg in messages:
+            result.append({"role": msg.role, "content": msg.content})
+        return result
+
+    async def chat(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.7,
+    ) -> LLMResponse:
+        """Send a chat request to Ollama."""
+        client = await self._get_client()
+
+        payload = {
+            "model": self.model,
+            "messages": self._build_messages(messages, system_prompt),
+            "stream": False,
+            "options": {
+                "num_predict": max_tokens,
+                "temperature": temperature,
+            },
+        }
+
+        try:
+            response = await client.post("/api/chat", json=payload)
+            response.raise_for_status()
+        except httpx.ConnectError as e:
+            raise ProviderUnavailableError(self.name, f"Cannot connect to Ollama: {e}")
+        except httpx.TimeoutException:
+            raise ProviderUnavailableError(self.name, "Request timed out")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 400:
+                # Often indicates context length issues
+                body = e.response.text
+                if "context" in body.lower() or "token" in body.lower():
+                    raise ContextLengthError(self.name)
+            raise ProviderUnavailableError(
+                self.name, f"HTTP error: {e.response.status_code}"
+            )
+
+        data = response.json()
+
+        # Extract token counts from Ollama response
+        prompt_tokens = data.get("prompt_eval_count", 0)
+        completion_tokens = data.get("eval_count", 0)
+
+        return LLMResponse(
+            content=data.get("message", {}).get("content", ""),
+            model=data.get("model", self.model),
+            provider=self.name,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            finish_reason=data.get("done_reason", "stop"),
+            metadata={
+                "total_duration": data.get("total_duration"),
+                "load_duration": data.get("load_duration"),
+                "eval_duration": data.get("eval_duration"),
+            },
+        )
+
+    async def chat_stream(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.7,
+    ) -> AsyncIterator[str]:
+        """Stream a chat response from Ollama."""
+        client = await self._get_client()
+
+        payload = {
+            "model": self.model,
+            "messages": self._build_messages(messages, system_prompt),
+            "stream": True,
+            "options": {
+                "num_predict": max_tokens,
+                "temperature": temperature,
+            },
+        }
+
+        try:
+            async with client.stream("POST", "/api/chat", json=payload) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                        content = data.get("message", {}).get("content", "")
+                        if content:
+                            yield content
+                        if data.get("done"):
+                            break
+                    except json.JSONDecodeError:
+                        logger.warning(f"Failed to parse Ollama response line: {line}")
+                        continue
+        except httpx.ConnectError as e:
+            raise ProviderUnavailableError(self.name, f"Cannot connect to Ollama: {e}")
+        except httpx.TimeoutException:
+            raise ProviderUnavailableError(self.name, "Request timed out")
+        except httpx.HTTPStatusError as e:
+            raise ProviderUnavailableError(
+                self.name, f"HTTP error: {e.response.status_code}"
+            )
+
+    async def health_check(self) -> bool:
+        """Check if Ollama is available."""
+        try:
+            client = await self._get_client()
+            response = await client.get(
+                "/api/tags",
+                timeout=settings.health_check_timeout_seconds,
+            )
+            return response.status_code == 200
+        except Exception as e:
+            logger.debug(f"Ollama health check failed: {e}")
+            return False
+
+    async def list_models(self) -> list[str]:
+        """List available models in Ollama."""
+        try:
+            client = await self._get_client()
+            response = await client.get("/api/tags")
+            response.raise_for_status()
+            data = response.json()
+            return [model["name"] for model in data.get("models", [])]
+        except Exception as e:
+            logger.warning(f"Failed to list Ollama models: {e}")
+            return []
+
+    async def close(self) -> None:
+        """Close the HTTP client."""
+        if self._client and not self._client.is_closed:
+            await self._client.aclose()
+            self._client = None
