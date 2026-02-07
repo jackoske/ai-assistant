@@ -16,6 +16,7 @@ from src.llm.claude import ClaudeProvider
 from src.llm.ollama import OllamaProvider
 from src.llm.openrouter import OpenRouterProvider
 from src.llm.router import LLMRouter
+from src.agent.planner import PlanManager
 from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
 from src.memory.extractor import FactExtractor
@@ -86,6 +87,9 @@ async def main() -> None:
     knowledge_base = KnowledgeBase(db)
     fact_extractor = FactExtractor(knowledge_base, ollama=ollama)
 
+    # Initialize plan manager
+    plan_manager = PlanManager(db, llm_router, tool_registry)
+
     # Initialize scheduler
     scheduler = TaskScheduler(db)
 
@@ -108,6 +112,7 @@ async def main() -> None:
     dp["scheduler"] = scheduler
     dp["knowledge_base"] = knowledge_base
     dp["fact_extractor"] = fact_extractor
+    dp["plan_manager"] = plan_manager
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))

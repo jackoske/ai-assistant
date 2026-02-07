@@ -6,6 +6,7 @@ from aiogram.types import Message
 
 from src.bot.access_control import AccessControlManager
 from src.memory.conversation import ConversationManager
+from src.agent.planner import PlanManager
 from src.memory.knowledge import KnowledgeBase
 from src.scheduler.engine import TaskScheduler
 
@@ -306,6 +307,59 @@ async def cmd_memory(
 
     lines.append("\nUse /memory delete <id> to remove a fact.")
     await message.answer("\n".join(lines), parse_mode="Markdown")
+
+
+# Plan commands
+
+
+@router.message(Command("plan"))
+async def cmd_plan(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    plan_manager: PlanManager | None = None,
+) -> None:
+    """Handle /plan [goal] — view active plan or create new one."""
+    tg_user = message.from_user
+    if not tg_user or not plan_manager or not conv_manager:
+        await message.answer("Planning not available.")
+        return
+
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+    args = (message.text or "").split(maxsplit=1)
+
+    if len(args) < 2:
+        # Show active plan
+        plan = await plan_manager.get_active_plan(user.id)
+        if plan:
+            await message.answer(plan.format_status(), parse_mode="Markdown")
+        else:
+            await message.answer(
+                "No active plan. Create one with:\n/plan <your goal>"
+            )
+        return
+
+    goal = args[1].strip()
+
+    # Check for existing active plan
+    existing = await plan_manager.get_active_plan(user.id)
+    if existing:
+        await message.answer(
+            f"You already have an active plan: {existing.goal}\n"
+            f"Progress: {existing.progress}\n\n"
+            f"Use /plan to view it."
+        )
+        return
+
+    from src.bot.handlers.messages import continuous_typing
+
+    async with continuous_typing(message.chat.id, message.bot):
+        try:
+            plan = await plan_manager.create_plan(user.id, goal)
+        except Exception as e:
+            await message.answer(f"Error creating plan: {e}")
+            return
+
+    await message.answer(plan.format_status(), parse_mode="Markdown")
 
 
 # Admin commands

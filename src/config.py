@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     memory_retrieval_top_k: int = Field(default=5)
     memory_similarity_threshold: float = Field(default=0.4)
 
+    # Planning
+    planning_enabled: bool = Field(default=True)
+    planning_max_steps: int = Field(default=10)
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"
