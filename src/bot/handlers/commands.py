@@ -4,12 +4,15 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
+from src.bot.access_control import AccessControlManager
+
 router = Router(name="commands")
 
 
 @router.message(Command("start"))
-async def cmd_start(message: Message) -> None:
+async def cmd_start(message: Message, is_admin: bool = False) -> None:
     """Handle /start command."""
+    admin_note = "\n\nYou have admin access." if is_admin else ""
     await message.answer(
         "Hello! I'm an AI assistant with multi-tier LLM routing.\n\n"
         "I automatically route your messages to the best model:\n"
@@ -19,13 +22,14 @@ async def cmd_start(message: Message) -> None:
         "/help - Show this message\n"
         "/clear - Clear conversation history\n"
         "/stats - Show usage statistics"
+        f"{admin_note}"
     )
 
 
 @router.message(Command("help"))
-async def cmd_help(message: Message) -> None:
+async def cmd_help(message: Message, is_admin: bool = False) -> None:
     """Handle /help command."""
-    await message.answer(
+    base_help = (
         "Available commands:\n\n"
         "/start - Start the bot\n"
         "/help - Show this help message\n"
@@ -34,11 +38,22 @@ async def cmd_help(message: Message) -> None:
         "Just send me any message and I'll respond using the most appropriate AI model!"
     )
 
+    if is_admin:
+        admin_help = (
+            "\n\n*Admin Commands:*\n"
+            "/allow <user\\_id> [reason] - Add user to allowlist\n"
+            "/revoke <user\\_id> - Remove user from allowlist\n"
+            "/users - List all allowed users\n"
+            "/admins - List all admins"
+        )
+        await message.answer(base_help + admin_help, parse_mode="Markdown")
+    else:
+        await message.answer(base_help)
+
 
 @router.message(Command("clear"))
 async def cmd_clear(message: Message) -> None:
     """Handle /clear command - clears conversation history."""
-    # Will be integrated with memory module later
     user_id = message.from_user.id if message.from_user else 0
     await message.answer(f"Conversation history cleared for user {user_id}.")
 
@@ -46,7 +61,6 @@ async def cmd_clear(message: Message) -> None:
 @router.message(Command("stats"))
 async def cmd_stats(message: Message) -> None:
     """Handle /stats command - shows usage statistics."""
-    # Will be integrated with memory module later
     user_id = message.from_user.id if message.from_user else 0
     await message.answer(
         f"Usage Statistics for User {user_id}:\n\n"
@@ -54,5 +68,152 @@ async def cmd_stats(message: Message) -> None:
         "Ollama calls: 0\n"
         "Claude calls: 0\n"
         "OpenRouter calls: 0\n\n"
-        "(Statistics tracking will be implemented with the memory module)"
+        "(Full statistics coming soon)"
     )
+
+
+# Admin commands
+
+
+@router.message(Command("allow"))
+async def cmd_allow(
+    message: Message,
+    is_admin: bool = False,
+    access_manager: AccessControlManager | None = None,
+) -> None:
+    """Handle /allow command - add user to allowlist (admin only)."""
+    if not is_admin:
+        await message.answer("This command is for admins only.")
+        return
+
+    if not access_manager:
+        await message.answer("Access control not available.")
+        return
+
+    # Parse: /allow <user_id> [reason]
+    args = message.text.split(maxsplit=2) if message.text else []
+
+    if len(args) < 2:
+        await message.answer(
+            "Usage: /allow <user\\_id> [reason]\n"
+            "Example: /allow 123456789 Friend from work",
+            parse_mode="Markdown",
+        )
+        return
+
+    try:
+        target_id = int(args[1])
+    except ValueError:
+        await message.answer("Invalid user ID. Must be a number.")
+        return
+
+    reason = args[2] if len(args) > 2 else None
+    admin_id = message.from_user.id if message.from_user else 0
+
+    if access_manager.is_admin(target_id):
+        await message.answer(f"User {target_id} is already an admin.")
+        return
+
+    added = await access_manager.add_allowed_user(target_id, admin_id, reason)
+
+    if added:
+        await message.answer(f"User {target_id} added to allowlist.")
+    else:
+        await message.answer(f"User {target_id} is already on the allowlist.")
+
+
+@router.message(Command("revoke"))
+async def cmd_revoke(
+    message: Message,
+    is_admin: bool = False,
+    access_manager: AccessControlManager | None = None,
+) -> None:
+    """Handle /revoke command - remove user from allowlist (admin only)."""
+    if not is_admin:
+        await message.answer("This command is for admins only.")
+        return
+
+    if not access_manager:
+        await message.answer("Access control not available.")
+        return
+
+    # Parse: /revoke <user_id>
+    args = message.text.split() if message.text else []
+
+    if len(args) < 2:
+        await message.answer("Usage: /revoke <user\\_id>", parse_mode="Markdown")
+        return
+
+    try:
+        target_id = int(args[1])
+    except ValueError:
+        await message.answer("Invalid user ID. Must be a number.")
+        return
+
+    if access_manager.is_admin(target_id):
+        await message.answer("Cannot revoke admin access. Remove from config instead.")
+        return
+
+    removed = await access_manager.remove_allowed_user(target_id)
+
+    if removed:
+        await message.answer(f"User {target_id} removed from allowlist.")
+    else:
+        await message.answer(f"User {target_id} was not on the allowlist.")
+
+
+@router.message(Command("users"))
+async def cmd_users(
+    message: Message,
+    is_admin: bool = False,
+    access_manager: AccessControlManager | None = None,
+) -> None:
+    """Handle /users command - list allowed users (admin only)."""
+    if not is_admin:
+        await message.answer("This command is for admins only.")
+        return
+
+    if not access_manager:
+        await message.answer("Access control not available.")
+        return
+
+    users = await access_manager.list_allowed_users()
+
+    if not users:
+        await message.answer("No users on the allowlist (admins have access via config).")
+        return
+
+    lines = ["*Allowed Users:*\n"]
+    for user in users:
+        reason = f" - {user['reason']}" if user["reason"] else ""
+        lines.append(f"• `{user['telegram_id']}`{reason}")
+
+    await message.answer("\n".join(lines), parse_mode="Markdown")
+
+
+@router.message(Command("admins"))
+async def cmd_admins(
+    message: Message,
+    is_admin: bool = False,
+    access_manager: AccessControlManager | None = None,
+) -> None:
+    """Handle /admins command - list admin IDs (admin only)."""
+    if not is_admin:
+        await message.answer("This command is for admins only.")
+        return
+
+    if not access_manager:
+        await message.answer("Access control not available.")
+        return
+
+    admins = access_manager.list_admins()
+
+    if not admins:
+        await message.answer("No admins configured (check ADMIN\\_IDS in .env).", parse_mode="Markdown")
+        return
+
+    lines = ["*Admins (from config):*\n"]
+    for admin_id in admins:
+        lines.append(f"• `{admin_id}`")
+
+    await message.answer("\n".join(lines), parse_mode="Markdown")

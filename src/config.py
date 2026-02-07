@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     # Telegram
     telegram_token: str = Field(description="Telegram Bot API token")
 
+    # Access Control (allowlist model)
+    admin_ids: list[int] = Field(
+        default=[],
+        description="Telegram user IDs with admin access (can manage allowlist)",
+    )
+
     # LLM Endpoints
     ollama_base_url: str = Field(default="http://localhost:11434")
     ollama_model: str = Field(default="llama3.2")
