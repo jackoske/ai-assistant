@@ -29,21 +29,53 @@ class ParsedResponse:
         return self.answer is not None
 
 
+import json
+import logging
+
+logger = logging.getLogger(__name__)
+
 # Pattern: [TOOL: name] argument (argument may span the rest of the line)
 _TOOL_RE = re.compile(r"\[TOOL:\s*(\w+)\]\s*(.*)", re.DOTALL)
 # Pattern: [ANSWER] final response
 _ANSWER_RE = re.compile(r"\[ANSWER\]\s*(.*)", re.DOTALL)
 
 
-def parse_llm_output(text: str) -> ParsedResponse:
-    """Parse LLM output for tool calls or final answers.
+def parse_json_llm_output(text: str) -> ParsedResponse:
+    """Parse JSON output from LLM."""
+    try:
+        # Find the first { and last }
+        start = text.find("{")
+        end = text.rfind("}")
+        
+        if start != -1 and end != -1:
+            json_str = text[start : end + 1]
+            data = json.loads(json_str)
+            
+            thought = data.get("thought", "")
+            
+            if "tool" in data:
+                return ParsedResponse(
+                    tool_call=ToolCall(name=data["tool"], argument=data.get("argument", "")),
+                    answer=None,
+                    reasoning=thought,
+                )
+            
+            if "answer" in data:
+                return ParsedResponse(
+                    tool_call=None,
+                    answer=data["answer"],
+                    reasoning=thought,
+                )
+    except json.JSONDecodeError:
+        pass
+        
+    # Fallback to standard parsing if JSON fails but maybe it's mixed? 
+    # Or just return failure/raw text
+    return parse_llm_output_text(text)
 
-    The LLM is expected to output one of:
-    - [TOOL: tool_name] argument text
-    - [ANSWER] the final response to the user
 
-    Everything before these tags is treated as reasoning/thought.
-    """
+def parse_llm_output_text(text: str) -> ParsedResponse:
+    """Parse text-based LLM output (legacy format)."""
     text = text.strip()
 
     # Check for [ANSWER] first — if present, it's the final response
@@ -67,3 +99,15 @@ def parse_llm_output(text: str) -> ParsedResponse:
 
     # No tags found — treat entire output as the final answer
     return ParsedResponse(tool_call=None, answer=text, reasoning="")
+
+
+def parse_llm_output(text: str) -> ParsedResponse:
+    """Parse LLM output for tool calls or final answers.
+
+    Detects if the output is JSON-like (starts with {) and uses JSON parsing,
+    otherwise uses tags parsing.
+    """
+    text = text.strip()
+    if text.startswith("{"):
+        return parse_json_llm_output(text)
+    return parse_llm_output_text(text)

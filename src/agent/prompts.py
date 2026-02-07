@@ -40,6 +40,42 @@ REACT_SUFFIX = (
     "- Always end with [ANSWER] to provide your final response.\n"
 )
 
+JSON_REACT_SUFFIX = (
+    "\n\n## Tool Use (JSON Mode)\n\n"
+    "You have access to real tools. You must respond with a JSON object to call a tool or answer.\n"
+    "Do not output any text outside of the JSON object.\n\n"
+    "### JSON Formats\n\n"
+    "1. To call a tool:\n"
+    '{{\n'
+    '  "tool": "tool_name",\n'
+    '  "argument": "argument_value",\n'
+    '  "thought": "reasoning for calling this tool"\n'
+    '}}\n\n'
+    "2. To provide a final answer:\n"
+    '{{\n'
+    '  "answer": "your final response to the user",\n'
+    '  "thought": "reasoning for this answer"\n'
+    '}}\n\n'
+    "### Available Tools:\n"
+    "{tool_list}\n\n"
+    "### Example\n"
+    '{{\n'
+    '  "thought": "I need to check the weather.",\n'
+    '  "tool": "web_search",\n'
+    '  "argument": "weather in Tokyo"\n'
+    '}}\n\n'
+    "User: [TOOL RESULT: web_search] Cloudy, 15C\n\n"
+    '{{\n'
+    '  "thought": "I have the weather info.",\n'
+    '  "answer": "It is cloudy and 15C in Tokyo."\n'
+    '}}\n\n'
+    "{workflow_hint}"
+    "### Rules:\n"
+    "- Output valid JSON only.\n"
+    "- One tool call per turn.\n"
+    "- If a tool fails, try a different approach.\n"
+)
+
 
 def build_workflow_hint(workflow: Workflow | None) -> str:
     """Format a workflow hint for injection into the system prompt."""
@@ -52,9 +88,17 @@ def build_react_prompt(
     tool_descriptions: str,
     max_iterations: int = 5,
     workflow: Workflow | None = None,
+    json_mode: bool = False,
 ) -> str:
     """Build the ReAct suffix to append to the system prompt."""
     hint = build_workflow_hint(workflow)
+    
+    if json_mode:
+        return JSON_REACT_SUFFIX.format(
+            tool_list=tool_descriptions,
+            workflow_hint=hint,
+        )
+        
     return REACT_SUFFIX.format(
         tool_list=tool_descriptions,
         max_iterations=max_iterations,

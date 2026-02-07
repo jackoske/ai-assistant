@@ -111,6 +111,7 @@ class OpenRouterProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> LLMResponse:
         """Send a chat request to OpenRouter."""
         if not self.api_key:
@@ -124,6 +125,13 @@ class OpenRouterProvider(LLMProvider):
             "temperature": temperature,
             "messages": self._build_messages(messages, system_prompt),
         }
+
+        # Handle options
+        if "stop" in kwargs:
+            payload["stop"] = kwargs["stop"]
+        
+        if "format" in kwargs and kwargs["format"] == "json":
+            payload["response_format"] = {"type": "json_object"}
 
         try:
             response = await client.post("/chat/completions", json=payload)
@@ -165,6 +173,7 @@ class OpenRouterProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream a chat response from OpenRouter."""
         if not self.api_key:
@@ -179,6 +188,13 @@ class OpenRouterProvider(LLMProvider):
             "messages": self._build_messages(messages, system_prompt),
             "stream": True,
         }
+
+        # Handle options
+        if "stop" in kwargs:
+            payload["stop"] = kwargs["stop"]
+        
+        if "format" in kwargs and kwargs["format"] == "json":
+            payload["response_format"] = {"type": "json_object"}
 
         try:
             async with client.stream("POST", "/chat/completions", json=payload) as response:

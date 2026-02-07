@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     # LLM Endpoints
     ollama_base_url: str = Field(default="http://localhost:11434")
     ollama_model: str = Field(default="llama3.2")
+    ollama_use_json_mode: bool = Field(default=True)
     claude_api_key: str = Field(default="")
     claude_model: str = Field(default="claude-sonnet-4-20250514")
     openrouter_api_key: str = Field(default="")

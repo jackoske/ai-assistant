@@ -62,6 +62,7 @@ class GeminiProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> LLMResponse:
         """Send a chat request to Gemini."""
         if not self.api_key:
@@ -70,11 +71,19 @@ class GeminiProvider(LLMProvider):
         client = self._get_client()
         contents = self._build_contents(messages)
 
-        config = types.GenerateContentConfig(
-            system_instruction=system_prompt or None,
-            temperature=temperature,
-            max_output_tokens=max_tokens,
-        )
+        config_args = {
+            "system_instruction": system_prompt or None,
+            "temperature": temperature,
+            "max_output_tokens": max_tokens,
+        }
+
+        if "stop" in kwargs:
+            config_args["stop_sequences"] = kwargs["stop"]
+        
+        if "format" in kwargs and kwargs["format"] == "json":
+             config_args["response_mime_type"] = "application/json"
+
+        config = types.GenerateContentConfig(**config_args)
 
         try:
             response = await client.aio.models.generate_content(
@@ -123,6 +132,7 @@ class GeminiProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream a chat response from Gemini."""
         if not self.api_key:
@@ -131,11 +141,19 @@ class GeminiProvider(LLMProvider):
         client = self._get_client()
         contents = self._build_contents(messages)
 
-        config = types.GenerateContentConfig(
-            system_instruction=system_prompt or None,
-            temperature=temperature,
-            max_output_tokens=max_tokens,
-        )
+        config_args = {
+            "system_instruction": system_prompt or None,
+            "temperature": temperature,
+            "max_output_tokens": max_tokens,
+        }
+        
+        if "stop" in kwargs:
+            config_args["stop_sequences"] = kwargs["stop"]
+
+        if "format" in kwargs and kwargs["format"] == "json":
+             config_args["response_mime_type"] = "application/json"
+
+        config = types.GenerateContentConfig(**config_args)
 
         try:
             async for chunk in client.aio.models.generate_content_stream(

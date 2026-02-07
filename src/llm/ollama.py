@@ -58,19 +58,30 @@ class OllamaProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> LLMResponse:
         """Send a chat request to Ollama."""
         client = await self._get_client()
+
+        options = {
+            "num_predict": max_tokens,
+            "temperature": temperature,
+        }
+
+        # Map stop sequences
+        if "stop" in kwargs:
+            options["stop"] = kwargs["stop"]
 
         payload = {
             "model": self.model,
             "messages": self._build_messages(messages, system_prompt),
             "stream": False,
-            "options": {
-                "num_predict": max_tokens,
-                "temperature": temperature,
-            },
+            "options": options,
         }
+
+        # Map JSON mode
+        if "format" in kwargs and kwargs["format"] == "json":
+            payload["format"] = "json"
 
         try:
             response = await client.post("/api/chat", json=payload)
@@ -116,19 +127,30 @@ class OllamaProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream a chat response from Ollama."""
         client = await self._get_client()
+
+        options = {
+            "num_predict": max_tokens,
+            "temperature": temperature,
+        }
+
+        # Map stop sequences
+        if "stop" in kwargs:
+            options["stop"] = kwargs["stop"]
 
         payload = {
             "model": self.model,
             "messages": self._build_messages(messages, system_prompt),
             "stream": True,
-            "options": {
-                "num_predict": max_tokens,
-                "temperature": temperature,
-            },
+            "options": options,
         }
+
+        # Map JSON mode
+        if "format" in kwargs and kwargs["format"] == "json":
+            payload["format"] = "json"
 
         try:
             async with client.stream("POST", "/api/chat", json=payload) as response:

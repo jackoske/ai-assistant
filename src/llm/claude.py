@@ -93,6 +93,7 @@ class ClaudeProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> LLMResponse:
         """Send a chat request to Claude."""
         if not self.api_key:
@@ -106,6 +107,10 @@ class ClaudeProvider(LLMProvider):
             "temperature": temperature,
             "messages": self._build_messages(messages),
         }
+
+        # Handle stop sequences if provided
+        if "stop" in kwargs:
+            payload["stop_sequences"] = kwargs["stop"]
 
         if system_prompt:
             payload["system"] = system_prompt
@@ -148,6 +153,7 @@ class ClaudeProvider(LLMProvider):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream a chat response from Claude."""
         if not self.api_key:
@@ -162,6 +168,9 @@ class ClaudeProvider(LLMProvider):
             "messages": self._build_messages(messages),
             "stream": True,
         }
+
+        if "stop" in kwargs:
+            payload["stop_sequences"] = kwargs["stop"]
 
         if system_prompt:
             payload["system"] = system_prompt

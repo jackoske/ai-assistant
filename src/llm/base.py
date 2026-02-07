@@ -44,6 +44,7 @@ class LLMProvider(ABC):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> LLMResponse:
         """Send a chat request and return the complete response.
 
@@ -52,6 +53,7 @@ class LLMProvider(ABC):
             system_prompt: Optional system prompt.
             max_tokens: Maximum tokens to generate.
             temperature: Sampling temperature.
+            **kwargs: Additional provider-specific arguments (e.g. stop sequences, response_format).
 
         Returns:
             LLMResponse with the generated content.
@@ -70,6 +72,7 @@ class LLMProvider(ABC):
         system_prompt: str | None = None,
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Send a chat request and stream the response.
 
@@ -78,6 +81,7 @@ class LLMProvider(ABC):
             system_prompt: Optional system prompt.
             max_tokens: Maximum tokens to generate.
             temperature: Sampling temperature.
+            **kwargs: Additional provider-specific arguments.
 
         Yields:
             String chunks of the response.

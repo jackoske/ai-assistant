@@ -80,7 +80,15 @@ class ReactAgent:
         all_tools = self.tool_registry.list_tools()
         tool_desc = self.tool_registry.tool_descriptions(all_tools, include_commands=False)
         effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
-        react_prompt = system_prompt + build_react_prompt(tool_desc, effective_max, workflow)
+        
+        use_json = settings.ollama_use_json_mode
+        
+        react_prompt = system_prompt + build_react_prompt(
+            tool_desc, 
+            effective_max, 
+            workflow, 
+            json_mode=use_json
+        )
 
         # Working copy of messages — we append tool results as we go
         working_messages = list(messages)
@@ -96,6 +104,7 @@ class ReactAgent:
                     difficulty_score,
                     tool_calls_log,
                     effective_max,
+                    use_json_mode=use_json,
                 ),
                 timeout=self.timeout_seconds,
             )
@@ -118,18 +127,28 @@ class ReactAgent:
         difficulty_score,
         tool_calls_log: list[dict],
         max_iterations: int | None = None,
+        use_json_mode: bool = False,
     ) -> AgentResult:
         """Inner ReAct loop."""
         effective_max = max_iterations or self.max_iterations
+        
+        kwargs = {}
+        if use_json_mode:
+            kwargs["format"] = "json"
+            # Strict stop sequences help local models not hallucinate user turns
+            kwargs["stop"] = ["User:", "Assistant:"]
+            
         for iteration in range(effective_max):
             # Call LLM
             response, decision = await self.llm_router.chat_with_fallback(
                 messages=working_messages,
                 system_prompt=react_prompt,
                 difficulty_score=difficulty_score,
+                **kwargs,
             )
 
             # Parse the response
+            # parsing logic is now auto-detect inside parser.py, but prompt ensures JSON
             parsed = parse_llm_output(response.content)
 
             if parsed.is_final:

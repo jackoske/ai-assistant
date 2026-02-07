@@ -152,6 +152,7 @@ class LLMRouter:
         max_tokens: int = 4096,
         temperature: float = 0.7,
         difficulty_score: "DifficultyScore | None" = None,
+        **kwargs,
     ) -> tuple[LLMResponse, RoutingDecision]:
         """Execute chat with automatic fallback on failure.
 
@@ -161,6 +162,7 @@ class LLMRouter:
             max_tokens: Maximum tokens to generate.
             temperature: Sampling temperature.
             difficulty_score: Optional pre-computed difficulty score.
+            **kwargs: Additional provider arguments (e.g. stop sequences).
 
         Returns:
             Tuple of (LLMResponse, RoutingDecision).
@@ -185,6 +187,7 @@ class LLMRouter:
                     system_prompt=system_prompt,
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    **kwargs,
                 )
 
                 # Update decision if we fell back
