@@ -26,7 +26,10 @@ from src.memory.knowledge import KnowledgeBase
 from src.memory.preferences import PreferenceManager
 from src.memory.summarizer import ConversationSummarizer
 from src.scheduler.engine import TaskScheduler
+from src.sandbox.bwrap import check_bwrap_available
+from src.sandbox.project_manager import ProjectManager
 from src.scoring.difficulty import DifficultyScorer
+from src.tools.project import init_project_tool
 
 # Configure logging
 logging.basicConfig(
@@ -77,9 +80,19 @@ async def main() -> None:
     # Initialize scorer
     scorer = DifficultyScorer()
 
+    # Initialize project manager
+    project_manager = ProjectManager(db)
+
     # Register tools and build embeddings for semantic selection
     register_all_tools()
+    init_project_tool(project_manager)
     logger.info(f"Registered {len(tool_registry.list_tools())} tools")
+
+    # Check bwrap availability
+    if check_bwrap_available():
+        logger.info("Bubblewrap (bwrap) sandbox: available")
+    else:
+        logger.warning("Bubblewrap (bwrap) not found — project code execution will run without sandbox")
 
     if ollama_ok:
         await tool_registry.build_embeddings(ollama.embed)
@@ -124,6 +137,7 @@ async def main() -> None:
     dp["monitor_engine"] = monitor_engine
     dp["preference_manager"] = preference_manager
     dp["correction_tracker"] = correction_tracker
+    dp["project_manager"] = project_manager
 
     # Register access control middleware (checks allowlist)
     dp.message.middleware(AllowlistMiddleware(access_manager))
@@ -139,6 +153,7 @@ async def main() -> None:
         settings.workspace_path,
         settings.output_path,
         settings.archive_path,
+        settings.projects_path,
     ]:
         path.mkdir(parents=True, exist_ok=True)
 

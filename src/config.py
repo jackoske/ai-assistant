@@ -84,6 +84,13 @@ class Settings(BaseSettings):
     image_gen_enabled: bool = Field(default=True)
     image_gen_model: str = Field(default="gemini-2.5-flash-image")
 
+    # Project workspace
+    project_exec_timeout_seconds: float = Field(default=15.0)
+    project_max_file_size_bytes: int = Field(default=512 * 1024)
+    project_max_files_per_project: int = Field(default=50)
+    project_max_projects_per_user: int = Field(default=10)
+    bwrap_enabled: bool = Field(default=True)
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"
@@ -99,6 +106,10 @@ class Settings(BaseSettings):
     @property
     def archive_path(self) -> Path:
         return self.workspace_base / "archive"
+
+    @property
+    def projects_path(self) -> Path:
+        return self.workspace_base / "projects"
 
     @property
     def database_path(self) -> Path:

@@ -198,6 +198,22 @@ async def cmd_imagine(message: Message) -> None:
         await message.answer(result, parse_mode=None)
 
 
+@router.message(Command("project"))
+async def cmd_project(message: Message) -> None:
+    """Handle /project <sub-command> — manage project workspaces."""
+    tg_user = message.from_user
+    if not tg_user:
+        return
+
+    from src.tools.project import current_user_id
+
+    token = current_user_id.set(tg_user.id)
+    try:
+        await _run_tool("project", _extract_args(message), message)
+    finally:
+        current_user_id.reset(token)
+
+
 @router.message(Command("tools"))
 async def cmd_tools(message: Message) -> None:
     """Handle /tools — list all available tools."""

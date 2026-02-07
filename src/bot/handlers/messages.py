@@ -69,6 +69,30 @@ async def handle_text_message(
     if not tg_user:
         return
 
+    # Set user ID in contextvars for project tool access during ReAct loops
+    from src.tools.project import current_user_id
+
+    token = current_user_id.set(tg_user.id)
+    try:
+        return await _handle_text_inner(
+            message, llm_router, conv_manager, summarizer, scorer,
+            embed_fn, user_text, tg_user,
+        )
+    finally:
+        current_user_id.reset(token)
+
+
+async def _handle_text_inner(
+    message: Message,
+    llm_router: LLMRouter,
+    conv_manager: ConversationManager,
+    summarizer: ConversationSummarizer,
+    scorer: DifficultyScorer,
+    embed_fn,
+    user_text: str,
+    tg_user,
+) -> None:
+    """Inner handler with user ID context already set."""
     # Check for tool triggers before LLM routing
     detected = tool_registry.detect_tool(user_text)
     if detected:

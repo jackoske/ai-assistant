@@ -34,7 +34,8 @@ async def cmd_start(message: Message, is_admin: bool = False) -> None:
         "/scrape <url> - Scrape a webpage\n"
         "/agent <cmd> - Run a shell command\n"
         "/cheat <cmd> - Cheat sheet lookup\n"
-        "/tts <text> - Text to speech"
+        "/tts <text> - Text to speech\n"
+        "/project <cmd> - Manage project workspaces"
         f"{admin_note}"
     )
 
@@ -54,7 +55,8 @@ async def cmd_help(message: Message, is_admin: bool = False) -> None:
         "/scrape <url> - Scrape a webpage\n"
         "/agent <command> - Run a shell command\n"
         "/cheat <command> - Cheat sheet from cheat.sh\n"
-        "/tts <text> - Text to speech\n\n"
+        "/tts <text> - Text to speech\n"
+        "/project <cmd> - Manage project workspaces\n\n"
         "Just send me any message and I'll respond using the most appropriate AI model!"
     )
 
