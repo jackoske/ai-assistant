@@ -40,11 +40,23 @@ def _clean_text(raw: str) -> str:
     return _WHITESPACE_RE.sub(" ", raw).strip()
 
 
+def _extract_url(text: str) -> str:
+    """Extract the first URL-like token from text."""
+    for token in text.split():
+        # Looks like a URL if it has a dot and no spaces
+        if "." in token and not token.startswith(("-", "(")):
+            return token
+    return text
+
+
 async def web_scrape(url: str) -> str:
     """Scrape a URL and return clean structured content with inline links."""
     url = (url or "").strip()
     if not url:
         return "Please provide a URL to scrape."
+
+    # Extract just the URL if extra text was included (e.g. "reddit.com and summarize")
+    url = _extract_url(url)
 
     if not url.startswith(("http://", "https://")):
         url = "https://" + url

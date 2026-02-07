@@ -3,7 +3,7 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.tools.web_scrape import web_scrape, _resolve_link, _clean_text, _format_sections
+from src.tools.web_scrape import web_scrape, _resolve_link, _clean_text, _extract_url, _format_sections
 
 
 class TestCleanText:
@@ -15,6 +15,29 @@ class TestCleanText:
 
     def test_tabs_and_newlines(self):
         assert _clean_text("a\t\tb\n\nc") == "a b c"
+
+
+class TestExtractUrl:
+    def test_plain_url(self):
+        assert _extract_url("reddit.com") == "reddit.com"
+
+    def test_url_with_extra_text(self):
+        assert _extract_url("reddit.com and summarize") == "reddit.com"
+
+    def test_full_url_with_extra_text(self):
+        assert _extract_url("https://reddit.com and summarize top posts") == "https://reddit.com"
+
+    def test_url_in_middle(self):
+        assert _extract_url("go to example.com please") == "example.com"
+
+    def test_no_url(self):
+        assert _extract_url("just some text") == "just some text"
+
+    def test_ignores_dashes(self):
+        assert _extract_url("-flag some.site") == "some.site"
+
+    def test_ignores_parens(self):
+        assert _extract_url("(skip) real.url") == "real.url"
 
 
 class TestResolveLink:

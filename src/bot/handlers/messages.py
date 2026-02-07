@@ -93,21 +93,24 @@ async def _handle_text_inner(
     tg_user,
 ) -> None:
     """Inner handler with user ID context already set."""
-    # Check for tool triggers before LLM routing
-    detected = tool_registry.detect_tool(user_text)
-    if detected:
-        tool, arg = detected
-        if arg:
-            logger.info(f"User {tg_user.id}: tool trigger '{tool.name}' with arg: {arg!r}")
-            async with continuous_typing(message.chat.id, message.bot):
-                try:
-                    result = await tool.function(arg)
-                except Exception as e:
-                    logger.exception(f"Tool {tool.name} error: {e}")
-                    result = f"Error running {tool.name}: {e}"
-            from src.bot.handlers.tool_commands import _send_chunked
-            await _send_chunked(message, result)
-            return
+    # Check for tool triggers before LLM routing (only when ReAct is disabled)
+    # When ReAct is enabled, the agent handles tool selection and chaining —
+    # short-circuiting here prevents multi-step tasks from working properly.
+    if not settings.react_enabled:
+        detected = tool_registry.detect_tool(user_text)
+        if detected:
+            tool, arg = detected
+            if arg:
+                logger.info(f"User {tg_user.id}: tool trigger '{tool.name}' with arg: {arg!r}")
+                async with continuous_typing(message.chat.id, message.bot):
+                    try:
+                        result = await tool.function(arg)
+                    except Exception as e:
+                        logger.exception(f"Tool {tool.name} error: {e}")
+                        result = f"Error running {tool.name}: {e}"
+                from src.bot.handlers.tool_commands import _send_chunked
+                await _send_chunked(message, result)
+                return
 
     # 1. Get or create user and conversation
     user = await conv_manager.get_or_create_user(
@@ -262,10 +265,8 @@ async def _handle_text_inner(
             return
 
     # Reply outside typing block so indicator stops before message arrives
-    try:
-        await message.answer(response_content)
-    except Exception:
-        await message.answer(response_content, parse_mode=None)
+    from src.bot.handlers.tool_commands import _send_chunked
+    await _send_chunked(message, response_content)
 
     # 11. Extract facts for long-term memory (fire-and-forget)
     fact_extractor: FactExtractor | None = message.bot.get("fact_extractor") if hasattr(message.bot, "get") else None

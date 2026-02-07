@@ -33,8 +33,10 @@ BUILTIN_WORKFLOWS: list[Workflow] = [
             r"summarize\s+(this|that|the)\s+(site|page|url|website|article|link)",
             r"(tldr|tl;dr|summary\s+of)\s+(https?://\S+)",
             r"what\s+(does|is)\s+(this|that)\s+(site|page|url|website|article)\s+(about|say)",
+            r"(?:scrape|fetch|read|get)\s+\S+\.\S+.*(?:and|then)\s+summarize",
+            r"(?:search|scrape)\s+\S+\.\S+.*summarize",
         ],
-        keywords=["summarize", "summary", "tldr", "website", "page", "url", "article"],
+        keywords=["summarize", "summary", "tldr", "scrape", "website", "page", "url", "article"],
         prompt_hint=(
             "## Suggested Workflow\n"
             'This looks like a "summarize a webpage" task. Recommended approach:\n'
@@ -52,8 +54,10 @@ BUILTIN_WORKFLOWS: list[Workflow] = [
             r"find\s+out\s+about\s+(.+)",
             r"look\s+up\s+(.+)",
             r"what\s+(?:is|are|was|were)\s+(.{10,})\??",
+            r"search\s+\S+\.\S+",
+            r"search\s+(?:for\s+)?(.+?)(?:\s+and\s+|\s+then\s+)",
         ],
-        keywords=["research", "find out", "look up", "search for", "learn about", "information"],
+        keywords=["research", "find out", "look up", "search", "learn about", "information"],
         prompt_hint=(
             "## Suggested Workflow\n"
             'This looks like a research task. Recommended approach:\n'
