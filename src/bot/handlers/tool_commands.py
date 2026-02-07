@@ -164,6 +164,40 @@ async def cmd_exec(message: Message) -> None:
     await _run_tool("code_exec", _extract_args(message), message)
 
 
+@router.message(Command("imagine"))
+async def cmd_imagine(message: Message) -> None:
+    """Handle /imagine <prompt> — generate an image."""
+    text = _extract_args(message)
+    if not text:
+        await message.answer("Usage: /imagine <description of image>")
+        return
+
+    if not settings.gemini_api_key:
+        await message.answer("Image generation not available: GEMINI_API_KEY not configured.")
+        return
+
+    async with continuous_typing(message.chat.id, message.bot):
+        tool = tool_registry.get("image_gen")
+        if not tool:
+            await message.answer("Image generation tool not registered.")
+            return
+
+        try:
+            result = await tool.function(text)
+        except Exception as e:
+            logger.exception(f"Image generation error: {e}")
+            await message.answer(f"Image generation failed: {e}", parse_mode=None)
+            return
+
+    # If result is a file path, send as photo
+    result_path = Path(result)
+    if result_path.exists() and result_path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+        photo = FSInputFile(result)
+        await message.answer_photo(photo, caption=text[:200])
+    else:
+        await message.answer(result, parse_mode=None)
+
+
 @router.message(Command("tools"))
 async def cmd_tools(message: Message) -> None:
     """Handle /tools — list all available tools."""

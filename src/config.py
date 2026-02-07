@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     monitor_enabled: bool = Field(default=True)
     monitor_check_interval_seconds: float = Field(default=300.0)
 
+    # Image generation
+    image_gen_enabled: bool = Field(default=True)
+    image_gen_model: str = Field(default="gemini-2.0-flash-exp")
+
     @property
     def inbox_path(self) -> Path:
         return self.workspace_base / "inbox"

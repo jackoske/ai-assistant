@@ -416,6 +416,91 @@ async def handle_document(
 
 
 @router.message(F.photo)
-async def handle_photo(message: Message) -> None:
-    """Handle incoming photos."""
-    await message.answer("Photo processing is not yet supported.")
+async def handle_photo(
+    message: Message,
+    llm_router: LLMRouter | None = None,
+    conv_manager: ConversationManager | None = None,
+    summarizer: ConversationSummarizer | None = None,
+    scorer: DifficultyScorer | None = None,
+) -> None:
+    """Handle incoming photos — analyze via Gemini Vision, feed into LLM pipeline."""
+    tg_user = message.from_user
+    if not tg_user or not message.photo:
+        return
+
+    # Download largest photo
+    photo = message.photo[-1]  # Last is largest
+    try:
+        file = await message.bot.get_file(photo.file_id)
+        user_dir = settings.workspace_base / "inbox" / str(tg_user.id)
+        user_dir.mkdir(parents=True, exist_ok=True)
+        photo_path = user_dir / f"photo_{message.message_id}.jpg"
+        await message.bot.download_file(file.file_path, str(photo_path))
+    except Exception as e:
+        logger.error(f"Failed to download photo: {e}")
+        await message.answer("Failed to download the photo.")
+        return
+
+    # Analyze via Gemini Vision (reuse file_processor)
+    from src.tools.file_processor import _process_image
+
+    async with continuous_typing(message.chat.id, message.bot):
+        try:
+            analysis = await _process_image(photo_path)
+        except Exception as e:
+            logger.error(f"Photo analysis error: {e}")
+            await message.answer(f"Error analyzing photo: {e}")
+            return
+
+    caption = message.caption or "What do you see in this image?"
+
+    # Feed through LLM pipeline if available
+    if llm_router and conv_manager and summarizer and scorer:
+        user = await conv_manager.get_or_create_user(
+            telegram_id=tg_user.id,
+            username=tg_user.username,
+            first_name=tg_user.first_name,
+        )
+        conv = await conv_manager.get_or_create_conversation(user.id)
+
+        user_msg = f"{caption}\n\n[Image analysis]\n{analysis}"
+        await conv_manager.add_message(conv.id, "user", user_msg)
+        context = await conv_manager.get_context(conv.id)
+        score = scorer.score(user_msg, context=context[:-1])
+
+        summary = await conv_manager.get_summary(conv.id)
+        system_prompt = summarizer.build_system_context(summary)
+
+        async with continuous_typing(message.chat.id, message.bot):
+            try:
+                if settings.react_enabled:
+                    from src.agent.react import ReactAgent
+
+                    agent = ReactAgent(llm_router, tool_registry)
+                    agent_result = await agent.run(
+                        messages=context,
+                        system_prompt=system_prompt,
+                        difficulty_score=score,
+                    )
+                    response_content = agent_result.answer
+                else:
+                    response, _ = await llm_router.chat_with_fallback(
+                        messages=context,
+                        system_prompt=system_prompt,
+                        difficulty_score=score,
+                    )
+                    response_content = response.content
+
+                await conv_manager.add_message(conv.id, "assistant", response_content)
+            except Exception as e:
+                logger.exception(f"LLM error for photo: {e}")
+                await message.answer("Error analyzing the photo.")
+                return
+
+        try:
+            await message.answer(response_content)
+        except Exception:
+            await message.answer(response_content, parse_mode=None)
+    else:
+        from src.bot.handlers.tool_commands import _send_chunked
+        await _send_chunked(message, analysis)
