@@ -27,13 +27,16 @@ class Settings(BaseSettings):
     # LLM Endpoints
     ollama_base_url: str = Field(default="http://localhost:11434")
     ollama_model: str = Field(default="llama3.2")
-    ollama_use_json_mode: bool = Field(default=False)
+    ollama_use_json_mode: bool = Field(default=True, description="Enable JSON mode for Ollama ReAct calls")
     ollama_num_ctx: int = Field(default=8192, description="Context window size for Ollama models")
     ollama_react_temperature: float = Field(
         default=0.2, description="Lower temperature for Ollama tool-calling in ReAct"
     )
     ollama_use_structured_output: bool = Field(
         default=True, description="Use JSON schema enforcement instead of bare format=json"
+    )
+    ollama_max_tokens: int = Field(
+        default=1024, description="Max generation tokens for Ollama ReAct calls (lower = more context room)"
     )
     claude_api_key: str = Field(default="")
     claude_model: str = Field(default="claude-sonnet-4-20250514")

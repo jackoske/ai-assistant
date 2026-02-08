@@ -195,7 +195,7 @@ async def _handle_text_inner(
             if settings.react_enabled:
                 from src.agent.react import ReactAgent
 
-                agent = ReactAgent(llm_router, tool_registry)
+                agent = ReactAgent(llm_router, tool_registry, embed_fn=embed_fn)
                 agent_result = await agent.run(
                     messages=context,
                     system_prompt=system_prompt,
@@ -291,6 +291,7 @@ async def handle_voice(
     conv_manager: ConversationManager,
     summarizer: ConversationSummarizer,
     scorer: DifficultyScorer,
+    embed_fn=None,
 ) -> None:
     """Handle voice messages — transcribe via STT, then process as text."""
     stt_tool = tool_registry.get("stt")
@@ -331,52 +332,11 @@ async def handle_voice(
 
     await message.answer(f"Heard: {transcription}\n\nProcessing...", parse_mode=None)
 
-    # Now process the transcribed text through the normal LLM pipeline
-    # Re-use the text handler logic by creating a synthetic text flow
-    user = await conv_manager.get_or_create_user(
-        telegram_id=tg_user.id,
-        username=tg_user.username,
-        first_name=tg_user.first_name,
+    # Process transcribed text through the same pipeline as text messages
+    return await _handle_text_inner(
+        message, llm_router, conv_manager, summarizer, scorer,
+        embed_fn=embed_fn, user_text=transcription, tg_user=tg_user,
     )
-    conv = await conv_manager.get_or_create_conversation(user.id)
-    await conv_manager.add_message(conv.id, "user", transcription)
-    context = await conv_manager.get_context(conv.id)
-    score = scorer.score(transcription, context=context[:-1])
-
-    summary = await conv_manager.get_summary(conv.id)
-    task_content = await conv_manager.get_task_file(user.id, "current_task.md")
-    system_prompt = summarizer.build_system_context(summary, task_content)
-
-    async with continuous_typing(message.chat.id, message.bot):
-        try:
-            response, decision = await llm_router.chat_with_fallback(
-                messages=context,
-                system_prompt=system_prompt,
-                difficulty_score=score,
-            )
-            await conv_manager.add_message(
-                conv.id, "assistant", response.content,
-                provider=response.provider, model=response.model,
-                tokens_prompt=response.prompt_tokens,
-                tokens_completion=response.completion_tokens,
-            )
-            await conv_manager.record_usage(
-                user.id, response.provider,
-                response.prompt_tokens, response.completion_tokens,
-            )
-        except LLMError as e:
-            await conv_manager.add_message(conv.id, "assistant", f"Error: {e.message}", is_error=True)
-            await message.answer("Sorry, I couldn't process your message right now.")
-            return
-        except Exception as e:
-            logger.exception(f"Unexpected error for voice message: {e}")
-            await message.answer("An unexpected error occurred.")
-            return
-
-    try:
-        await message.answer(response.content)
-    except Exception:
-        await message.answer(response.content, parse_mode=None)
 
 
 @router.message(F.document)

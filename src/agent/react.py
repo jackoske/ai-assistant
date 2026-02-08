@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass, field
+from typing import Callable, Awaitable
 
 from src.config import settings
 from src.llm.base import LLMResponse, Message
@@ -14,6 +15,17 @@ from .prompts import build_react_prompt
 from .workflows import WorkflowMatcher
 
 logger = logging.getLogger(__name__)
+
+# Rough chars-per-token ratio for Llama tokenizer
+_CHARS_PER_TOKEN = 3.5
+
+# Max consecutive JSON parse failures before falling back to text mode
+_MAX_PARSE_FAILURES = 2
+
+
+def _estimate_tokens(text: str) -> int:
+    """Rough token estimate for Llama models."""
+    return int(len(text) / _CHARS_PER_TOKEN)
 
 
 @dataclass
@@ -42,12 +54,14 @@ class ReactAgent:
         max_iterations: int | None = None,
         timeout_seconds: float | None = None,
         workflow_matcher: WorkflowMatcher | None = None,
+        embed_fn: Callable[[str], Awaitable[list[float]]] | None = None,
     ):
         self.llm_router = llm_router
         self.tool_registry = tool_registry
         self.max_iterations = max_iterations or settings.react_max_iterations
         self.timeout_seconds = timeout_seconds or settings.react_timeout_seconds
         self.workflow_matcher = workflow_matcher or WorkflowMatcher()
+        self.embed_fn = embed_fn
 
     def _is_ollama_likely(self, difficulty_score) -> bool:
         """Check if Ollama is the likely provider based on difficulty score."""
@@ -71,6 +85,40 @@ class ReactAgent:
         kwargs["stop"] = ["User:", "Assistant:"]
         kwargs["temperature"] = settings.ollama_react_temperature
         return kwargs
+
+    def _trim_for_ollama(
+        self, messages: list[Message], system_prompt: str
+    ) -> list[Message]:
+        """Trim conversation messages to fit within Ollama's context window.
+
+        Keeps the most recent messages that fit within the token budget.
+        """
+        max_ctx = settings.ollama_num_ctx
+        reserve_for_generation = settings.ollama_max_tokens
+        system_tokens = _estimate_tokens(system_prompt)
+        available = max_ctx - reserve_for_generation - system_tokens
+
+        if available <= 0:
+            logger.warning("System prompt alone exceeds Ollama context budget")
+            return messages[-2:]  # Keep at least the last exchange
+
+        # Calculate tokens from newest to oldest, keep as many as fit
+        kept: list[Message] = []
+        used = 0
+        for msg in reversed(messages):
+            msg_tokens = _estimate_tokens(msg.content)
+            if used + msg_tokens > available:
+                break
+            kept.append(msg)
+            used += msg_tokens
+
+        kept.reverse()
+
+        if len(kept) < len(messages):
+            trimmed = len(messages) - len(kept)
+            logger.info(f"Trimmed {trimmed} messages for Ollama context budget ({used} est. tokens)")
+
+        return kept
 
     async def run(
         self,
@@ -99,14 +147,25 @@ class ReactAgent:
         if workflow:
             logger.info(f"Workflow matched: {workflow.name}")
 
-        # Build the tool-augmented system prompt (with optional workflow hint)
-        all_tools = self.tool_registry.list_tools()
-        tool_desc = self.tool_registry.tool_descriptions(all_tools, include_commands=False)
-        effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
-
         # Only use JSON mode when Ollama is the expected provider
         ollama_target = self._is_ollama_likely(difficulty_score)
         use_json = settings.ollama_use_json_mode and ollama_target
+
+        # Select relevant tools (embedding-based for Ollama, all for cloud)
+        if ollama_target and self.embed_fn:
+            selected_tools = await self.tool_registry.select_tools(
+                user_message, self.embed_fn, top_k=4
+            )
+            if selected_tools:
+                logger.info(
+                    f"Selected {len(selected_tools)} tools for Ollama: "
+                    f"{', '.join(t.name for t in selected_tools)}"
+                )
+        else:
+            selected_tools = self.tool_registry.list_tools()
+
+        tool_desc = self.tool_registry.tool_descriptions(selected_tools, include_commands=False)
+        effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
 
         react_prompt = system_prompt + build_react_prompt(
             tool_desc,
@@ -118,6 +177,11 @@ class ReactAgent:
 
         # Working copy of messages — we append tool results as we go
         working_messages = list(messages)
+
+        # Trim context for Ollama's limited window
+        if ollama_target:
+            working_messages = self._trim_for_ollama(working_messages, react_prompt)
+
         tool_calls_log: list[dict] = []
 
         try:
@@ -129,6 +193,7 @@ class ReactAgent:
                     tool_calls_log,
                     effective_max,
                     use_json_mode=use_json,
+                    ollama_target=ollama_target,
                 ),
                 timeout=self.timeout_seconds,
             )
@@ -152,6 +217,7 @@ class ReactAgent:
         tool_calls_log: list[dict],
         max_iterations: int | None = None,
         use_json_mode: bool = False,
+        ollama_target: bool = False,
     ) -> AgentResult:
         """Inner ReAct loop."""
         effective_max = max_iterations or self.max_iterations
@@ -161,12 +227,18 @@ class ReactAgent:
         if use_json_mode and self._is_ollama_likely(difficulty_score):
             kwargs = self._build_ollama_kwargs()
 
+        # Use lower max_tokens for Ollama to save context room
+        max_tokens = settings.ollama_max_tokens if ollama_target else 4096
+
+        parse_failures = 0
+
         for iteration in range(effective_max):
             # Call LLM
             response, decision = await self.llm_router.chat_with_fallback(
                 messages=working_messages,
                 system_prompt=react_prompt,
                 difficulty_score=difficulty_score,
+                max_tokens=max_tokens,
                 **kwargs,
             )
 
@@ -185,6 +257,8 @@ class ReactAgent:
             if parsed.is_tool_call:
                 tool_call = parsed.tool_call
                 assert tool_call is not None
+
+                parse_failures = 0  # Reset on successful parse
 
                 logger.info(f"ReAct iteration {iteration + 1}: calling {tool_call.name}")
 
@@ -209,8 +283,29 @@ class ReactAgent:
                 # No tool call and no [ANSWER] tag
 
                 if use_json_mode:
-                    # JSON didn't have 'tool' or 'answer' — ask LLM to fix
-                    logger.warning(f"Invalid JSON from LLM: {response.content}")
+                    parse_failures += 1
+                    logger.warning(
+                        f"Invalid JSON from LLM (failure {parse_failures}/{_MAX_PARSE_FAILURES}): "
+                        f"{response.content[:200]}"
+                    )
+
+                    if parse_failures >= _MAX_PARSE_FAILURES:
+                        # Fall back to text mode for remaining iterations
+                        logger.warning("Too many JSON parse failures, falling back to text mode")
+                        use_json_mode = False
+                        kwargs.pop("format", None)
+                        kwargs.pop("stop", None)
+                        kwargs.pop("temperature", None)
+                        # Re-build prompt in text mode
+                        all_tools = self.tool_registry.list_tools()
+                        tool_desc = self.tool_registry.tool_descriptions(
+                            all_tools, include_commands=False
+                        )
+                        react_prompt = react_prompt.split("\n\n## Tools")[0] + build_react_prompt(
+                            tool_desc, effective_max - iteration, None,
+                            json_mode=False, compact=False,
+                        )
+
                     working_messages.append(Message(role="assistant", content=response.content))
                     working_messages.append(
                         Message(
@@ -240,6 +335,7 @@ class ReactAgent:
             messages=working_messages,
             system_prompt=react_prompt,
             difficulty_score=difficulty_score,
+            max_tokens=max_tokens,
             **kwargs,
         )
         parsed = parse_llm_output(response.content)

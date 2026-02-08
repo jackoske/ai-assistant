@@ -1,6 +1,7 @@
 """Intelligent LLM router with fallback chain."""
 
 import logging
+import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -13,6 +14,9 @@ from .exceptions import ProviderUnavailableError, RateLimitError
 from .gemini import GeminiProvider
 from .ollama import OllamaProvider
 from .openrouter import OpenRouterProvider
+
+# Keys that are Ollama-specific and should be stripped for cloud providers
+_OLLAMA_ONLY_KWARGS = {"format", "stop", "temperature"}
 
 if TYPE_CHECKING:
     from src.scoring.difficulty import DifficultyScore
@@ -55,11 +59,15 @@ class LLMRouter:
         self.openrouter = openrouter or OpenRouterProvider()
 
         self._ollama_healthy: bool | None = None
+        self._ollama_health_checked_at: float = 0.0
+        self._health_ttl_seconds: float = 300.0  # 5 minutes
 
     async def _check_ollama_health(self) -> bool:
-        """Check and cache Ollama health status."""
-        if self._ollama_healthy is None:
+        """Check and cache Ollama health status with TTL."""
+        now = time.monotonic()
+        if self._ollama_healthy is None or (now - self._ollama_health_checked_at) > self._health_ttl_seconds:
             self._ollama_healthy = await self.ollama.health_check()
+            self._ollama_health_checked_at = now
             if self._ollama_healthy:
                 logger.info("Ollama is available for local inference")
             else:
@@ -181,13 +189,14 @@ class LLMRouter:
 
         for provider, tier in fallback_chain:
             try:
+                provider_kwargs = self._clean_kwargs_for_provider(provider, kwargs)
                 logger.info(f"Attempting request with {provider.name}")
                 response = await provider.chat(
                     messages=messages,
                     system_prompt=system_prompt,
                     max_tokens=max_tokens,
                     temperature=temperature,
-                    **kwargs,
+                    **provider_kwargs,
                 )
 
                 # Update decision if we fell back
@@ -222,6 +231,13 @@ class LLMRouter:
             "router",
             f"All providers failed. Last error: {last_error}",
         )
+
+    def _clean_kwargs_for_provider(self, provider: LLMProvider, kwargs: dict) -> dict:
+        """Strip Ollama-specific kwargs when targeting a cloud provider."""
+        if isinstance(provider, OllamaProvider):
+            return kwargs
+        # Remove format, stop — cloud providers don't use these the same way
+        return {k: v for k, v in kwargs.items() if k not in _OLLAMA_ONLY_KWARGS}
 
     def _build_fallback_chain(
         self, decision: RoutingDecision
