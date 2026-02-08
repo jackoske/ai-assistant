@@ -5,10 +5,12 @@ Multi-tier LLM routing bot with autonomous tool chaining, persistent memory, san
 ## Features
 
 - **Smart Routing**: Automatically routes queries to the best model based on difficulty
-  - Simple queries → Ollama (local, fast, free)
+  - Simple queries → Ollama (local, fast, free) — optimized for Llama 3.2 3B
+  - Medium queries → Gemini (primary cloud)
   - Complex queries → Claude (high quality)
   - Fallback → OpenRouter (backup)
 - **ReAct Agent**: Autonomous multi-step tool chaining with workflow templates
+- **TUI Mode**: Interactive terminal interface for testing without Telegram
 - **10 Tools**: Web search, web scrape, shell agent, cheat sheets, TTS/STT, code execution, file processing, image generation, project workspaces
 - **Project Workspaces**: Persistent project directories with bubblewrap-sandboxed code execution
 - **Workflow Templates**: Pre-defined tool-chaining hints for common tasks (research, summarize, build & run)
@@ -56,13 +58,23 @@ OPENROUTER_API_KEY=your_openrouter_api_key
 GEMINI_API_KEY=your_gemini_api_key
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.2
+OLLAMA_NUM_CTX=8192
+OLLAMA_USE_JSON_MODE=false
+OLLAMA_USE_STRUCTURED_OUTPUT=true
 ```
 
 ### 4. Run the Bot
 
+**Telegram mode** (default):
 ```bash
 source .venv/bin/activate
 python -m src.main
+```
+
+**TUI mode** (interactive terminal testing):
+```bash
+uv pip install -e ".[tui]"
+python -m src.main --tui
 ```
 
 ### 5. Optional: Install Bubblewrap for Sandboxed Execution
@@ -150,15 +162,19 @@ uv run python -m pytest tests/ -v
 ```
 telegram-ai-bot/
 ├── src/
-│   ├── main.py                    # Entry point
+│   ├── main.py                    # Entry point (--tui for TUI mode)
 │   ├── config.py                  # Pydantic settings
 │   ├── agent/
 │   │   ├── react.py               # ReAct agent loop
-│   │   ├── parser.py              # [TOOL:] / [ANSWER] parser
+│   │   ├── parser.py              # [TOOL:] / [ANSWER] / JSON parser
 │   │   ├── prompts.py             # System prompt construction
+│   │   ├── schemas.py             # Pydantic schemas for structured output
 │   │   ├── workflows.py           # Workflow templates + matcher
 │   │   ├── planner.py             # Multi-step plan manager
 │   │   └── plan_models.py         # Plan/PlanStep dataclasses
+│   ├── tui/
+│   │   ├── app.py                 # Rich-based TUI for testing
+│   │   └── __main__.py            # python -m src.tui
 │   ├── bot/
 │   │   ├── access_control.py      # Allowlist middleware
 │   │   └── handlers/              # Telegram command + message handlers
@@ -166,6 +182,7 @@ telegram-ai-bot/
 │   │   ├── ollama.py              # Local LLM provider
 │   │   ├── claude.py              # Claude API provider
 │   │   ├── openrouter.py          # Fallback provider
+│   │   ├── gemini.py              # Gemini API provider
 │   │   └── router.py              # Difficulty-based routing
 │   ├── scoring/
 │   │   ├── difficulty.py          # Heuristic difficulty scorer
@@ -202,7 +219,10 @@ telegram-ai-bot/
 │   │   └── engine.py              # Background task scheduler
 │   └── monitor/
 │       └── engine.py              # URL/RSS/journal monitoring
-├── tests/                         # 416 tests
+│   ├── dashboard/
+│   │   ├── app.py                 # Web dashboard server
+│   │   └── logger.py              # Dashboard log handler
+├── tests/                         # 445 tests
 ├── .env.example
 └── pyproject.toml
 ```
@@ -215,7 +235,9 @@ telegram-ai-bot/
 3. **Fallback Chain**: Primary fails → next provider
 
 ### ReAct Agent
-The agent autonomously chains tools using `[TOOL: name] argument` / `[ANSWER]` tags. Workflow templates detect common patterns and inject step-by-step hints into the system prompt:
+The agent autonomously chains tools using `[TOOL: name] argument` / `[ANSWER]` tags (text mode) or structured JSON output (Ollama JSON mode). Workflow templates detect common patterns and inject step-by-step hints into the system prompt.
+
+When Ollama is the target provider with JSON mode enabled, the agent uses a compact prompt and Ollama's constrained grammar (JSON schema enforcement) for reliable structured output from small models like Llama 3.2 3B.
 
 | Workflow | Trigger | Tool Chain |
 |----------|---------|------------|
