@@ -40,10 +40,23 @@ def _clean_text(raw: str) -> str:
     return _WHITESPACE_RE.sub(" ", raw).strip()
 
 
+_URL_RE = re.compile(
+    r'https?://[^\s<>"\']+|'
+    r'(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+'
+    r'(?:com|org|net|io|dev|ai|co|me|info|edu|gov|uk|de|fr|ru|jp|xyz|app|page|site|news|wiki)'
+    r'(?:/[^\s<>"\']*)?'
+)
+
+
 def _extract_url(text: str) -> str:
-    """Extract the first URL-like token from text."""
+    """Extract the first URL from text using regex."""
+    match = _URL_RE.search(text)
+    if match:
+        url = match.group(0)
+        url = url.rstrip('.,;:!?)\'\"')
+        return url
+    # Fallback: first token with a dot
     for token in text.split():
-        # Looks like a URL if it has a dot and no spaces
         if "." in token and not token.startswith(("-", "(")):
             return token
     return text
@@ -241,8 +254,8 @@ def register():
     """Register the web scrape tool."""
     tool_registry.register(Tool(
         name="web_scrape",
-        description="Scrape a URL and extract title, content, and links",
+        description="Scrape ANY website URL (including Reddit, Wikipedia, news) and extract clean content. Use this to read page content.",
         function=web_scrape,
-        triggers=["scrape", "fetch page", "get url"],
+        triggers=["scrape", "fetch page", "get url", "read website", "read page"],
         command="scrape",
     ))

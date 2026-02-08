@@ -1,5 +1,6 @@
 """Entry point for the Telegram AI Bot."""
 
+import argparse
 import asyncio
 import logging
 import sys
@@ -31,6 +32,8 @@ from src.sandbox.bwrap import check_bwrap_available
 from src.sandbox.project_manager import ProjectManager
 from src.scoring.difficulty import DifficultyScorer
 from src.tools.project import init_project_tool
+from src.dashboard.app import DashboardApp
+from src.dashboard.logger import DashboardHandler
 
 # Configure logging
 logging.basicConfig(
@@ -40,8 +43,16 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Initialize dashboard handler and add to root logger
+dashboard_handler = DashboardHandler()
+dashboard_handler.setLevel(logging.INFO)
+logging.getLogger().addHandler(dashboard_handler)
 
-async def main() -> None:
+# Suppress aiohttp access logs
+logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
+
+
+async def main_telegram() -> None:
     """Initialize and start the bot."""
     logger.info("Starting Telegram AI Bot...")
 
@@ -166,11 +177,16 @@ async def main() -> None:
     monitor_engine.bot = bot
     await monitor_engine.start()
 
+    # Start dashboard
+    dashboard = DashboardApp(dashboard_handler)
+    await dashboard.start()
+
     logger.info("Bot initialized. Starting polling...")
 
     try:
         await dp.start_polling(bot, allowed_updates=["message"])
     finally:
+        await dashboard.stop()
         await monitor_engine.stop()
         await scheduler.stop()
         await llm_router.close()
@@ -179,5 +195,22 @@ async def main() -> None:
         logger.info("Bot stopped.")
 
 
+def main() -> None:
+    """Parse args and run in the selected mode."""
+    parser = argparse.ArgumentParser(description="Telegram AI Bot")
+    parser.add_argument(
+        "--tui", action="store_true",
+        help="Run in TUI mode (interactive terminal) instead of Telegram",
+    )
+    args = parser.parse_args()
+
+    if args.tui:
+        from src.tui.app import run_tui
+
+        asyncio.run(run_tui())
+    else:
+        asyncio.run(main_telegram())
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
