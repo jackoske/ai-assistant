@@ -4,6 +4,7 @@ Context Engineering: Compress old context while preserving key information.
 """
 
 import logging
+from datetime import date
 
 from src.config import settings
 from src.llm.base import Message
@@ -220,8 +221,8 @@ Summary:"""
         """
         parts = []
 
-        # Note: No timestamps in system prompt (KV-cache optimization)
-        parts.append("You are a helpful AI assistant with access to tools.")
+        today = date.today().strftime("%B %d, %Y")
+        parts.append(f"You are a helpful AI assistant with access to tools. Today is {today}.")
 
         if tool_descriptions:
             parts.append(

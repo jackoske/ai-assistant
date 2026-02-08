@@ -1,12 +1,5 @@
 """ReAct system prompt suffix with tool list."""
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from .workflows import Workflow
-
 REACT_SUFFIX = (
     "\n\n## Tool Use\n\n"
     "You have access to real tools that execute actions. "
@@ -27,7 +20,7 @@ REACT_SUFFIX = (
     "Assistant: Based on the search results, I can now answer.\n"
     "[ANSWER] The current weather in Tokyo is 15C and partly cloudy.\n\n"
     "### End of Example\n\n"
-    "{workflow_hint}"
+    ""
     "### Rules:\n"
     "- Call ONE tool at a time, then wait for the result.\n"
     "- You MUST use the exact format: [TOOL: name] argument\n"
@@ -72,7 +65,7 @@ JSON_REACT_SUFFIX = (
     '  "thought": "I have the weather info.",\n'
     '  "answer": "It is cloudy and 15C in Tokyo."\n'
     '}}\n\n'
-    "{workflow_hint}"
+    ""
     "### Rules:\n"
     "- Output valid JSON only.\n"
     "- One tool call per turn.\n"
@@ -88,44 +81,31 @@ COMPACT_JSON_REACT_SUFFIX = (
     "Tool call: {{\"tool\": \"name\", \"argument\": \"value\", \"thought\": \"why\"}}\n"
     "Final answer: {{\"answer\": \"response\", \"thought\": \"why\"}}\n\n"
     "Tools:\n{tool_list}\n\n"
-    "{workflow_hint}"
+    ""
     "Rules: one tool per turn, wait for results, never fabricate results, "
     "include sources in answer. Max {max_iterations} tool calls.\n"
 )
 
 
-def build_workflow_hint(workflow: Workflow | None) -> str:
-    """Format a workflow hint for injection into the system prompt."""
-    if not workflow or not workflow.prompt_hint:
-        return ""
-    return f"\n{workflow.prompt_hint}\n\n"
-
-
 def build_react_prompt(
     tool_descriptions: str,
     max_iterations: int = 5,
-    workflow: Workflow | None = None,
     json_mode: bool = False,
     compact: bool = False,
 ) -> str:
     """Build the ReAct suffix to append to the system prompt."""
-    hint = build_workflow_hint(workflow)
-
     if json_mode and compact:
         return COMPACT_JSON_REACT_SUFFIX.format(
             tool_list=tool_descriptions,
             max_iterations=max_iterations,
-            workflow_hint=hint,
         )
 
     if json_mode:
         return JSON_REACT_SUFFIX.format(
             tool_list=tool_descriptions,
-            workflow_hint=hint,
         )
 
     return REACT_SUFFIX.format(
         tool_list=tool_descriptions,
         max_iterations=max_iterations,
-        workflow_hint=hint,
     )

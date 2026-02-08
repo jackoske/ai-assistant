@@ -196,7 +196,7 @@ async def _cmd_exec(pm: ProjectManager, user_id: int, rest: str) -> str:
         return "Usage: exec <code>"
 
     # Detect language from code content
-    from src.tools.code_exec import _detect_language as detect_lang, _strip_code_fences
+    from src.tools._code_utils import _detect_language as detect_lang, _strip_code_fences
 
     code = _strip_code_fences(code)
     language = detect_lang(code)

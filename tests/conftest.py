@@ -4,10 +4,20 @@ import pytest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+from src.config import settings
 from src.llm.base import LLMResponse, Message
 from src.memory.database import DatabaseManager
 from src.memory.conversation import ConversationManager
 from src.sandbox.manager import WorkspaceManager
+
+
+@pytest.fixture(autouse=True)
+def _reset_default_provider():
+    """Ensure tests use auto routing regardless of .env setting."""
+    original = settings.default_provider
+    settings.default_provider = "auto"
+    yield
+    settings.default_provider = original
 
 
 @pytest.fixture

@@ -12,7 +12,6 @@ from src.tools.registry import ToolRegistry
 
 from .parser import parse_llm_output
 from .prompts import build_react_prompt
-from .workflows import WorkflowMatcher
 
 logger = logging.getLogger(__name__)
 
@@ -53,18 +52,21 @@ class ReactAgent:
         tool_registry: ToolRegistry,
         max_iterations: int | None = None,
         timeout_seconds: float | None = None,
-        workflow_matcher: WorkflowMatcher | None = None,
         embed_fn: Callable[[str], Awaitable[list[float]]] | None = None,
     ):
         self.llm_router = llm_router
         self.tool_registry = tool_registry
         self.max_iterations = max_iterations or settings.react_max_iterations
         self.timeout_seconds = timeout_seconds or settings.react_timeout_seconds
-        self.workflow_matcher = workflow_matcher or WorkflowMatcher()
         self.embed_fn = embed_fn
 
     def _is_ollama_likely(self, difficulty_score) -> bool:
         """Check if Ollama is the likely provider based on difficulty score."""
+        # If a non-Ollama default provider is set, Ollama won't be used
+        if settings.default_provider not in ("auto", "ollama"):
+            return False
+        if settings.default_provider == "ollama":
+            return True
         if difficulty_score is None:
             return False
         score_value = difficulty_score.total if difficulty_score else 0.0
@@ -136,16 +138,12 @@ class ReactAgent:
         Returns:
             AgentResult with the final answer and metadata.
         """
-        # Detect workflow from the last user message
+        # Extract last user message for tool selection
         user_message = ""
         for msg in reversed(messages):
             if msg.role == "user":
                 user_message = msg.content
                 break
-
-        workflow = self.workflow_matcher.match(user_message)
-        if workflow:
-            logger.info(f"Workflow matched: {workflow.name}")
 
         # Only use JSON mode when Ollama is the expected provider
         ollama_target = self._is_ollama_likely(difficulty_score)
@@ -165,12 +163,11 @@ class ReactAgent:
             selected_tools = self.tool_registry.list_tools()
 
         tool_desc = self.tool_registry.tool_descriptions(selected_tools, include_commands=False)
-        effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
+        effective_max = self.max_iterations
 
         react_prompt = system_prompt + build_react_prompt(
             tool_desc,
             effective_max,
-            workflow,
             json_mode=use_json,
             compact=use_json,  # Use compact prompt for small local models
         )
@@ -302,7 +299,7 @@ class ReactAgent:
                             all_tools, include_commands=False
                         )
                         react_prompt = react_prompt.split("\n\n## Tools")[0] + build_react_prompt(
-                            tool_desc, effective_max - iteration, None,
+                            tool_desc, effective_max - iteration,
                             json_mode=False, compact=False,
                         )
 

@@ -158,12 +158,6 @@ async def cmd_tts(message: Message) -> None:
         await message.answer(f"TTS error: {e}", parse_mode=None)
 
 
-@router.message(Command("exec"))
-async def cmd_exec(message: Message) -> None:
-    """Handle /exec <code> — execute Python or JavaScript code."""
-    await _run_tool("code_exec", _extract_args(message), message)
-
-
 @router.message(Command("imagine"))
 async def cmd_imagine(message: Message) -> None:
     """Handle /imagine <prompt> — generate an image."""

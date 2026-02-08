@@ -82,6 +82,7 @@ class OllamaProvider(LLMProvider):
             "messages": self._build_messages(messages, system_prompt),
             "stream": False,
             "options": options,
+            "keep_alive": settings.ollama_keep_alive,
         }
 
         # Map JSON mode (string "json" or dict JSON schema for structured output)
@@ -158,6 +159,7 @@ class OllamaProvider(LLMProvider):
             "messages": self._build_messages(messages, system_prompt),
             "stream": True,
             "options": options,
+            "keep_alive": settings.ollama_keep_alive,
         }
 
         # Map JSON mode (string "json" or dict JSON schema for structured output)
@@ -216,6 +218,26 @@ class OllamaProvider(LLMProvider):
             return []
 
         return response.json().get("embedding", [])
+
+    async def warm_up(self) -> bool:
+        """Preload the model into GPU memory with a minimal request.
+
+        Returns True if warm-up succeeded.
+        """
+        try:
+            logger.info(f"Warming up Ollama model {self.model}...")
+            from .base import Message as LLMMessage
+
+            await self.chat(
+                [LLMMessage(role="user", content="hi")],
+                max_tokens=1,
+                temperature=0.0,
+            )
+            logger.info(f"Ollama model {self.model} is warm")
+            return True
+        except Exception as e:
+            logger.warning(f"Ollama warm-up failed: {e}")
+            return False
 
     async def health_check(self) -> bool:
         """Check if Ollama is available."""

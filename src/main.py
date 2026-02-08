@@ -18,7 +18,7 @@ from src.llm.gemini import GeminiProvider
 from src.llm.ollama import OllamaProvider
 from src.llm.openrouter import OpenRouterProvider
 from src.llm.router import LLMRouter
-from src.agent.planner import PlanManager
+from src.agent.orchestrator import Orchestrator
 from src.monitor.engine import MonitorEngine
 from src.memory.conversation import ConversationManager
 from src.memory.database import DatabaseManager
@@ -32,8 +32,6 @@ from src.sandbox.bwrap import check_bwrap_available
 from src.sandbox.project_manager import ProjectManager
 from src.scoring.difficulty import DifficultyScorer
 from src.tools.project import init_project_tool
-from src.dashboard.app import DashboardApp
-from src.dashboard.logger import DashboardHandler
 
 # Configure logging
 logging.basicConfig(
@@ -42,14 +40,6 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)],
 )
 logger = logging.getLogger(__name__)
-
-# Initialize dashboard handler and add to root logger
-dashboard_handler = DashboardHandler()
-dashboard_handler.setLevel(logging.INFO)
-logging.getLogger().addHandler(dashboard_handler)
-
-# Suppress aiohttp access logs
-logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
 
 
 async def main_telegram() -> None:
@@ -87,6 +77,10 @@ async def main_telegram() -> None:
     logger.info(f"Claude: {'configured' if settings.claude_api_key else 'not configured'}")
     logger.info(f"OpenRouter: {'configured' if settings.openrouter_api_key else 'not configured'}")
 
+    # Warm up Ollama model (preload into GPU) to avoid cold-start timeouts
+    if ollama_ok:
+        await ollama.warm_up()
+
     # Initialize memory
     conv_manager = ConversationManager(db)
     summarizer = ConversationSummarizer(ollama=ollama, conversation_manager=conv_manager)
@@ -119,8 +113,12 @@ async def main_telegram() -> None:
     preference_manager = PreferenceManager(db)
     correction_tracker = CorrectionTracker(db, preference_manager, ollama=ollama)
 
-    # Initialize plan manager
-    plan_manager = PlanManager(db, llm_router, tool_registry)
+    # Initialize orchestrator
+    orchestrator = Orchestrator(
+        llm_router, tool_registry,
+        embed_fn=ollama.embed if ollama_ok else None,
+        db=db,
+    )
 
     # Initialize monitor engine
     monitor_engine = MonitorEngine(db)
@@ -147,7 +145,7 @@ async def main_telegram() -> None:
     dp["scheduler"] = scheduler
     dp["knowledge_base"] = knowledge_base
     dp["fact_extractor"] = fact_extractor
-    dp["plan_manager"] = plan_manager
+    dp["orchestrator"] = orchestrator
     dp["monitor_engine"] = monitor_engine
     dp["preference_manager"] = preference_manager
     dp["correction_tracker"] = correction_tracker
@@ -177,16 +175,11 @@ async def main_telegram() -> None:
     monitor_engine.bot = bot
     await monitor_engine.start()
 
-    # Start dashboard
-    dashboard = DashboardApp(dashboard_handler)
-    await dashboard.start()
-
     logger.info("Bot initialized. Starting polling...")
 
     try:
         await dp.start_polling(bot, allowed_updates=["message"])
     finally:
-        await dashboard.stop()
         await monitor_engine.stop()
         await scheduler.stop()
         await llm_router.close()

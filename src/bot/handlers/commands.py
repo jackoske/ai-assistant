@@ -6,7 +6,7 @@ from aiogram.types import Message
 
 from src.bot.access_control import AccessControlManager
 from src.memory.conversation import ConversationManager
-from src.agent.planner import PlanManager
+from src.agent.orchestrator import Orchestrator
 from src.memory.knowledge import KnowledgeBase
 from src.memory.preferences import PreferenceManager
 from src.monitor.engine import MonitorEngine
@@ -313,57 +313,85 @@ async def cmd_memory(
     await message.answer("\n".join(lines), parse_mode="Markdown")
 
 
-# Plan commands
+# Agentic / Plan commands
+
+
+@router.message(Command("agentic"))
+async def cmd_agentic(
+    message: Message,
+    conv_manager: ConversationManager | None = None,
+    orchestrator: Orchestrator | None = None,
+) -> None:
+    """Handle /agentic <goal> — run multi-step agentic orchestration."""
+    tg_user = message.from_user
+    if not tg_user or not orchestrator or not conv_manager:
+        await message.answer("Agentic mode not available.")
+        return
+
+    args = (message.text or "").split(maxsplit=1)
+    if len(args) < 2 or not args[1].strip():
+        await message.answer(
+            "Usage: /agentic <goal>\n\n"
+            "Example: /agentic Research top 3 Python web frameworks and compare them"
+        )
+        return
+
+    goal = args[1].strip()
+    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
+
+    from src.bot.handlers.messages import continuous_typing
+
+    status_msg = await message.answer(f"Starting agentic mode...\nGoal: {goal}")
+
+    async def progress_callback(update: str) -> None:
+        try:
+            await status_msg.edit_text(f"Goal: {goal}\n\n{update}")
+        except Exception:
+            pass  # Telegram edit throttling
+
+    async with continuous_typing(message.chat.id, message.bot):
+        try:
+            result = await orchestrator.run(
+                goal=goal,
+                user_id=user.id,
+                progress_callback=progress_callback,
+            )
+        except Exception as e:
+            await message.answer(f"Agentic mode error: {e}")
+            return
+
+    summary = (
+        f"Completed {result.steps_completed}/{result.steps_total} steps "
+        f"({result.total_tool_calls} tool calls, {result.elapsed_seconds:.1f}s)"
+    )
+    from src.bot.handlers.tool_commands import _send_chunked
+    await _send_chunked(message, f"{result.answer}\n\n_{summary}_")
 
 
 @router.message(Command("plan"))
 async def cmd_plan(
     message: Message,
     conv_manager: ConversationManager | None = None,
-    plan_manager: PlanManager | None = None,
+    orchestrator: Orchestrator | None = None,
 ) -> None:
-    """Handle /plan [goal] — view active plan or create new one."""
+    """Handle /plan <goal> — create and execute a plan (alias for /agentic)."""
     tg_user = message.from_user
-    if not tg_user or not plan_manager or not conv_manager:
+    if not tg_user or not orchestrator or not conv_manager:
         await message.answer("Planning not available.")
         return
 
-    user = await conv_manager.get_or_create_user(telegram_id=tg_user.id)
     args = (message.text or "").split(maxsplit=1)
 
-    if len(args) < 2:
-        # Show active plan
-        plan = await plan_manager.get_active_plan(user.id)
-        if plan:
-            await message.answer(plan.format_status(), parse_mode="Markdown")
-        else:
-            await message.answer(
-                "No active plan. Create one with:\n/plan <your goal>"
-            )
-        return
-
-    goal = args[1].strip()
-
-    # Check for existing active plan
-    existing = await plan_manager.get_active_plan(user.id)
-    if existing:
+    if len(args) < 2 or not args[1].strip():
         await message.answer(
-            f"You already have an active plan: {existing.goal}\n"
-            f"Progress: {existing.progress}\n\n"
-            f"Use /plan to view it."
+            "Usage: /plan <goal>\n\n"
+            "Creates a multi-step plan and executes it.\n"
+            "Same as /agentic <goal>."
         )
         return
 
-    from src.bot.handlers.messages import continuous_typing
-
-    async with continuous_typing(message.chat.id, message.bot):
-        try:
-            plan = await plan_manager.create_plan(user.id, goal)
-        except Exception as e:
-            await message.answer(f"Error creating plan: {e}")
-            return
-
-    await message.answer(plan.format_status(), parse_mode="Markdown")
+    # Delegate to /agentic handler
+    await cmd_agentic(message, conv_manager, orchestrator)
 
 
 # Preference commands

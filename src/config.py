@@ -24,6 +24,15 @@ class Settings(BaseSettings):
         description="Telegram user IDs with admin access (can manage allowlist)",
     )
 
+    # Default provider — set to skip auto-routing and use one provider for everything
+    # Options: "auto", "ollama", "openrouter", "gemini", "claude"
+    #   auto       = difficulty-based routing (Ollama → Gemini → OpenRouter → Claude)
+    #   ollama     = local Ollama (e.g. llama3.2)
+    #   openrouter = OpenRouter API (e.g. openrouter/pony-alpha, deepseek/deepseek-chat)
+    #   gemini     = Google Gemini API
+    #   claude     = Anthropic Claude API
+    default_provider: str = Field(default="auto", description="Provider to use for all queries (auto = difficulty-based routing)")
+
     # LLM Endpoints
     ollama_base_url: str = Field(default="http://localhost:11434")
     ollama_model: str = Field(default="llama3.2")
@@ -37,6 +46,9 @@ class Settings(BaseSettings):
     )
     ollama_max_tokens: int = Field(
         default=1024, description="Max generation tokens for Ollama ReAct calls (lower = more context room)"
+    )
+    ollama_keep_alive: str = Field(
+        default="30m", description="How long Ollama keeps the model loaded (e.g. 5m, 30m, -1 for forever)"
     )
     claude_api_key: str = Field(default="")
     claude_model: str = Field(default="claude-sonnet-4-20250514")
@@ -70,10 +82,10 @@ class Settings(BaseSettings):
     react_enabled: bool = Field(default=True)
     react_max_iterations: int = Field(default=5)
     react_timeout_seconds: float = Field(default=90.0)
-
-    # Code execution
-    code_exec_enabled: bool = Field(default=True)
-    code_exec_timeout_seconds: float = Field(default=10.0)
+    react_skip_score: float = Field(
+        default=1.5,
+        description="Queries scoring below this bypass ReAct and go straight to chat (0 = always use ReAct)",
+    )
 
     # Scheduler
     scheduler_enabled: bool = Field(default=True)
@@ -88,6 +100,11 @@ class Settings(BaseSettings):
     planning_enabled: bool = Field(default=True)
     planning_max_steps: int = Field(default=10)
 
+    # Agentic orchestrator
+    agentic_enabled: bool = Field(default=True)
+    agentic_timeout_seconds: float = Field(default=300.0)
+    agentic_max_steps: int = Field(default=8)
+
     # Monitoring
     monitor_enabled: bool = Field(default=True)
     monitor_check_interval_seconds: float = Field(default=300.0)
@@ -96,7 +113,8 @@ class Settings(BaseSettings):
     image_gen_enabled: bool = Field(default=True)
     image_gen_model: str = Field(default="gemini-2.5-flash-image")
 
-    # Project workspace
+    # Project workspace (set project_enabled=false to disable the /project tool)
+    project_enabled: bool = Field(default=False, description="Enable the /project tool (sandboxed code execution)")
     project_exec_timeout_seconds: float = Field(default=15.0)
     project_max_file_size_bytes: int = Field(default=512 * 1024)
     project_max_files_per_project: int = Field(default=50)

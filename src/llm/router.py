@@ -78,6 +78,16 @@ class LLMRouter:
         """Invalidate Ollama health cache to force recheck."""
         self._ollama_healthy = None
 
+    def _provider_for_name(self, name: str) -> tuple[LLMProvider, ProviderTier] | None:
+        """Map a provider name to its instance and tier."""
+        mapping = {
+            "ollama": (self.ollama, ProviderTier.LOCAL),
+            "gemini": (self.gemini, ProviderTier.PRIMARY),
+            "openrouter": (self.openrouter, ProviderTier.SECONDARY),
+            "claude": (self.claude, ProviderTier.FALLBACK),
+        }
+        return mapping.get(name)
+
     async def route(
         self,
         message: str,
@@ -96,6 +106,20 @@ class LLMRouter:
         Returns:
             RoutingDecision with the selected provider.
         """
+        # If a default provider is set, use it directly (skip difficulty routing)
+        if settings.default_provider != "auto":
+            result = self._provider_for_name(settings.default_provider)
+            if result:
+                provider, tier = result
+                return RoutingDecision(
+                    provider=provider,
+                    tier=tier,
+                    reason=f"Default provider: {settings.default_provider}",
+                    score=difficulty_score.total if difficulty_score else 0.0,
+                )
+            else:
+                logger.warning(f"Unknown default_provider '{settings.default_provider}', falling back to auto")
+
         # Get score if not provided
         score_value = difficulty_score.total if difficulty_score else 0.0
 

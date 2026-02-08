@@ -70,16 +70,19 @@ async def handle_text_message(
         return
 
     # Set user ID in contextvars for project tool access during ReAct loops
-    from src.tools.project import current_user_id
-
-    token = current_user_id.set(tg_user.id)
+    token = None
+    if settings.project_enabled:
+        from src.tools.project import current_user_id
+        token = current_user_id.set(tg_user.id)
     try:
         return await _handle_text_inner(
             message, llm_router, conv_manager, summarizer, scorer,
             embed_fn, user_text, tg_user,
         )
     finally:
-        current_user_id.reset(token)
+        if token is not None:
+            from src.tools.project import current_user_id
+            current_user_id.reset(token)
 
 
 async def _handle_text_inner(
@@ -152,12 +155,16 @@ async def _handle_text_inner(
     summary = await conv_manager.get_summary(conv.id)
     task_content = await conv_manager.get_task_file(user.id, "current_task.md")
 
-    # Select only relevant tools via embedding similarity
-    if embed_fn:
-        relevant_tools = await tool_registry.select_tools(user_text, embed_fn)
-    else:
-        relevant_tools = tool_registry.list_tools()
-    tool_desc = tool_registry.tool_descriptions(relevant_tools) if relevant_tools else None
+    # Tool descriptions for system prompt — skip when ReAct is enabled
+    # because the ReAct agent injects its own optimised tool list + instructions.
+    # Including both creates duplicate/conflicting tool sections.
+    tool_desc = None
+    if not settings.react_enabled:
+        if embed_fn:
+            relevant_tools = await tool_registry.select_tools(user_text, embed_fn)
+        else:
+            relevant_tools = tool_registry.list_tools()
+        tool_desc = tool_registry.tool_descriptions(relevant_tools) if relevant_tools else None
 
     # Retrieve relevant memories
     memories_text = None
@@ -190,9 +197,15 @@ async def _handle_text_inner(
     )
 
     # 6-10. Route to LLM (via ReAct agent or direct)
+    # Skip the heavy ReAct loop for trivial queries — they don't need tools.
+    use_react = (
+        settings.react_enabled
+        and (settings.react_skip_score <= 0 or score.total >= settings.react_skip_score)
+    )
+
     async with continuous_typing(message.chat.id, message.bot):
         try:
-            if settings.react_enabled:
+            if use_react:
                 from src.agent.react import ReactAgent
 
                 agent = ReactAgent(llm_router, tool_registry, embed_fn=embed_fn)
@@ -214,6 +227,11 @@ async def _handle_text_inner(
                     f"{len(agent_result.tool_calls)} tool calls"
                 )
             else:
+                if settings.react_enabled:
+                    logger.info(
+                        f"User {tg_user.id}: score {score.total:.2f} < "
+                        f"{settings.react_skip_score}, skipping ReAct → direct chat"
+                    )
                 response, decision = await llm_router.chat_with_fallback(
                     messages=context,
                     system_prompt=system_prompt,
