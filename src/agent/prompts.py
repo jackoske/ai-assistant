@@ -37,7 +37,10 @@ REACT_SUFFIX = (
     "- After receiving a tool result, reason about it before calling another tool or answering.\n"
     "- Use at most {max_iterations} tool calls.\n"
     "- If a tool fails, try a different approach or answer with what you know.\n"
+    "- Do NOT output using JSON format. Use standard text.\n"
     "- Always end with [ANSWER] to provide your final response.\n"
+    "- **IMPORTANT**: If a tool provides links or sources, you MUST include them in your final answer.\n"
+    "- **IMPORTANT**: When summarizing content found via tools, be neutral and objective. Do not refuse to summarize medical, political, or sensitive topics if they are part of the source text.\n"
 )
 
 JSON_REACT_SUFFIX = (
@@ -74,6 +77,20 @@ JSON_REACT_SUFFIX = (
     "- Output valid JSON only.\n"
     "- One tool call per turn.\n"
     "- If a tool fails, try a different approach.\n"
+    "- **IMPORTANT**: If a tool provides links or sources, you MUST include them in your final answer.\n"
+    "- **IMPORTANT**: When summarizing content found via tools, be neutral and objective. Do not refuse to summarize medical, political, or sensitive topics if they are part of the source text.\n"
+)
+
+
+COMPACT_JSON_REACT_SUFFIX = (
+    "\n\n## Tools\n"
+    "Respond with JSON only. Call a tool or give a final answer.\n\n"
+    "Tool call: {{\"tool\": \"name\", \"argument\": \"value\", \"thought\": \"why\"}}\n"
+    "Final answer: {{\"answer\": \"response\", \"thought\": \"why\"}}\n\n"
+    "Tools:\n{tool_list}\n\n"
+    "{workflow_hint}"
+    "Rules: one tool per turn, wait for results, never fabricate results, "
+    "include sources in answer. Max {max_iterations} tool calls.\n"
 )
 
 
@@ -89,16 +106,24 @@ def build_react_prompt(
     max_iterations: int = 5,
     workflow: Workflow | None = None,
     json_mode: bool = False,
+    compact: bool = False,
 ) -> str:
     """Build the ReAct suffix to append to the system prompt."""
     hint = build_workflow_hint(workflow)
-    
+
+    if json_mode and compact:
+        return COMPACT_JSON_REACT_SUFFIX.format(
+            tool_list=tool_descriptions,
+            max_iterations=max_iterations,
+            workflow_hint=hint,
+        )
+
     if json_mode:
         return JSON_REACT_SUFFIX.format(
             tool_list=tool_descriptions,
             workflow_hint=hint,
         )
-        
+
     return REACT_SUFFIX.format(
         tool_list=tool_descriptions,
         max_iterations=max_iterations,

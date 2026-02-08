@@ -53,25 +53,32 @@ def parse_json_llm_output(text: str) -> ParsedResponse:
             
             thought = data.get("thought", "")
             
-            if "tool" in data:
+            if data.get("tool"):
                 return ParsedResponse(
-                    tool_call=ToolCall(name=data["tool"], argument=data.get("argument", "")),
+                    tool_call=ToolCall(name=data["tool"], argument=data.get("argument") or ""),
                     answer=None,
                     reasoning=thought,
                 )
-            
-            if "answer" in data:
+
+            if data.get("answer"):
                 return ParsedResponse(
                     tool_call=None,
                     answer=data["answer"],
                     reasoning=thought,
                 )
+            
+            # JSON is valid but missing required keys
+            # Return a response so we don't fall back to text parsing
+            return ParsedResponse(
+                tool_call=None,
+                answer=None,
+                reasoning=thought,
+            )
+
     except json.JSONDecodeError:
         pass
         
-    # Fallback to standard parsing if JSON fails but maybe it's mixed? 
-    # Or just return failure/raw text
-    return parse_llm_output_text(text)
+    return None
 
 
 def parse_llm_output_text(text: str) -> ParsedResponse:
@@ -109,5 +116,7 @@ def parse_llm_output(text: str) -> ParsedResponse:
     """
     text = text.strip()
     if text.startswith("{"):
-        return parse_json_llm_output(text)
+        parsed = parse_json_llm_output(text)
+        if parsed is not None:
+            return parsed
     return parse_llm_output_text(text)

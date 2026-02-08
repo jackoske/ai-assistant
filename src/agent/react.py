@@ -49,6 +49,29 @@ class ReactAgent:
         self.timeout_seconds = timeout_seconds or settings.react_timeout_seconds
         self.workflow_matcher = workflow_matcher or WorkflowMatcher()
 
+    def _is_ollama_likely(self, difficulty_score) -> bool:
+        """Check if Ollama is the likely provider based on difficulty score."""
+        if difficulty_score is None:
+            return False
+        score_value = difficulty_score.total if difficulty_score else 0.0
+        return (
+            score_value < settings.simple_threshold
+            and self.llm_router._ollama_healthy is not False
+        )
+
+    def _build_ollama_kwargs(self) -> dict:
+        """Build Ollama-specific kwargs for structured output."""
+        kwargs = {}
+        if settings.ollama_use_structured_output:
+            from .schemas import get_react_json_schema
+
+            kwargs["format"] = get_react_json_schema()
+        else:
+            kwargs["format"] = "json"
+        kwargs["stop"] = ["User:", "Assistant:"]
+        kwargs["temperature"] = settings.ollama_react_temperature
+        return kwargs
+
     async def run(
         self,
         messages: list[Message],
@@ -80,21 +103,22 @@ class ReactAgent:
         all_tools = self.tool_registry.list_tools()
         tool_desc = self.tool_registry.tool_descriptions(all_tools, include_commands=False)
         effective_max = self.max_iterations + (workflow.extra_iterations if workflow else 0)
-        
-        use_json = settings.ollama_use_json_mode
-        
+
+        # Only use JSON mode when Ollama is the expected provider
+        ollama_target = self._is_ollama_likely(difficulty_score)
+        use_json = settings.ollama_use_json_mode and ollama_target
+
         react_prompt = system_prompt + build_react_prompt(
-            tool_desc, 
-            effective_max, 
-            workflow, 
-            json_mode=use_json
+            tool_desc,
+            effective_max,
+            workflow,
+            json_mode=use_json,
+            compact=use_json,  # Use compact prompt for small local models
         )
 
         # Working copy of messages — we append tool results as we go
         working_messages = list(messages)
         tool_calls_log: list[dict] = []
-        last_response: LLMResponse | None = None
-        last_decision = None
 
         try:
             return await asyncio.wait_for(
@@ -131,13 +155,12 @@ class ReactAgent:
     ) -> AgentResult:
         """Inner ReAct loop."""
         effective_max = max_iterations or self.max_iterations
-        
+
+        # Build provider-specific kwargs (only for Ollama)
         kwargs = {}
-        if use_json_mode:
-            kwargs["format"] = "json"
-            # Strict stop sequences help local models not hallucinate user turns
-            kwargs["stop"] = ["User:", "Assistant:"]
-            
+        if use_json_mode and self._is_ollama_likely(difficulty_score):
+            kwargs = self._build_ollama_kwargs()
+
         for iteration in range(effective_max):
             # Call LLM
             response, decision = await self.llm_router.chat_with_fallback(
@@ -148,7 +171,6 @@ class ReactAgent:
             )
 
             # Parse the response
-            # parsing logic is now auto-detect inside parser.py, but prompt ensures JSON
             parsed = parse_llm_output(response.content)
 
             if parsed.is_final:
@@ -184,7 +206,21 @@ class ReactAgent:
                     Message(role="user", content=f"[TOOL RESULT: {tool_call.name}]\n{result}")
                 )
             else:
-                # No tool call and no [ANSWER] tag — treat as final answer
+                # No tool call and no [ANSWER] tag
+
+                if use_json_mode:
+                    # JSON didn't have 'tool' or 'answer' — ask LLM to fix
+                    logger.warning(f"Invalid JSON from LLM: {response.content}")
+                    working_messages.append(Message(role="assistant", content=response.content))
+                    working_messages.append(
+                        Message(
+                            role="user",
+                            content="Error: Invalid JSON format. You MUST provide either a 'tool' or an 'answer' key in your JSON object.",
+                        )
+                    )
+                    continue
+
+                # In text mode, treat entire output as final answer
                 return AgentResult(
                     answer=parsed.answer or response.content,
                     iterations=iteration + 1,
@@ -204,6 +240,7 @@ class ReactAgent:
             messages=working_messages,
             system_prompt=react_prompt,
             difficulty_score=difficulty_score,
+            **kwargs,
         )
         parsed = parse_llm_output(response.content)
 
