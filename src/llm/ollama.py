@@ -66,11 +66,16 @@ class OllamaProvider(LLMProvider):
         options = {
             "num_predict": max_tokens,
             "temperature": temperature,
+            "num_ctx": settings.ollama_num_ctx,
         }
 
         # Map stop sequences
         if "stop" in kwargs:
             options["stop"] = kwargs["stop"]
+
+        # Override temperature if provided
+        if "temperature" in kwargs:
+            options["temperature"] = kwargs["temperature"]
 
         payload = {
             "model": self.model,
@@ -79,9 +84,11 @@ class OllamaProvider(LLMProvider):
             "options": options,
         }
 
-        # Map JSON mode
-        if "format" in kwargs and kwargs["format"] == "json":
-            payload["format"] = "json"
+        # Map JSON mode (string "json" or dict JSON schema for structured output)
+        if "format" in kwargs:
+            fmt = kwargs["format"]
+            if fmt == "json" or isinstance(fmt, dict):
+                payload["format"] = fmt
 
         try:
             response = await client.post("/api/chat", json=payload)
@@ -135,11 +142,16 @@ class OllamaProvider(LLMProvider):
         options = {
             "num_predict": max_tokens,
             "temperature": temperature,
+            "num_ctx": settings.ollama_num_ctx,
         }
 
         # Map stop sequences
         if "stop" in kwargs:
             options["stop"] = kwargs["stop"]
+
+        # Override temperature if provided
+        if "temperature" in kwargs:
+            options["temperature"] = kwargs["temperature"]
 
         payload = {
             "model": self.model,
@@ -148,9 +160,11 @@ class OllamaProvider(LLMProvider):
             "options": options,
         }
 
-        # Map JSON mode
-        if "format" in kwargs and kwargs["format"] == "json":
-            payload["format"] = "json"
+        # Map JSON mode (string "json" or dict JSON schema for structured output)
+        if "format" in kwargs:
+            fmt = kwargs["format"]
+            if fmt == "json" or isinstance(fmt, dict):
+                payload["format"] = fmt
 
         try:
             async with client.stream("POST", "/api/chat", json=payload) as response:
