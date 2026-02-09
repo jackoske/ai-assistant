@@ -197,8 +197,8 @@ def register():
     """Register the shell agent tool."""
     tool_registry.register(Tool(
         name="shell_agent",
-        description="Execute shell commands safely and return output",
+        description="Execute shell commands, list files (ls), read files (cat), and manage system.",
         function=shell_agent,
-        triggers=["cmd:", "shell", "run command", "execute", "agent"],
+        triggers=["cmd:", "shell", "run command", "execute", "agent", "ls", "cat", "dir"],
         command="agent",
     ))

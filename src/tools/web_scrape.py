@@ -111,6 +111,7 @@ async def web_scrape(url: str) -> str:
 
     # Build output
     parts: List[str] = []
+    parts.append(f"Source: {base_url}")
     if title:
         parts.append(title)
     if meta_desc:

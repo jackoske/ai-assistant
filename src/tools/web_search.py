@@ -192,8 +192,8 @@ def register():
     """Register the web search tool."""
     tool_registry.register(Tool(
         name="web_search",
-        description="Search the web via DuckDuckGo",
+        description="Search the web for current events, news, real-time information, and recent updates",
         function=web_search,
-        triggers=["search", "web search", "look up", "find online"],
+        triggers=["search", "web search", "look up", "find online", "current", "recent", "news"],
         command="web",
     ))

@@ -82,8 +82,13 @@ COMPACT_JSON_REACT_SUFFIX = (
     "Final answer: {{\"answer\": \"response\", \"thought\": \"why\"}}\n\n"
     "Tools:\n{tool_list}\n\n"
     ""
-    "Rules: one tool per turn, wait for results, never fabricate results, "
-    "include sources in answer. Max {max_iterations} tool calls.\n"
+    "Rules:\n"
+    "- If the user asks about current events, news, sports, or anything after Dec 2023: call web_search immediately\n"
+    "- One tool per turn, wait for results\n"
+    "- Never say you can't search or don't have internet - you have web_search tool\n"
+    "- Never fabricate results\n"
+    "- Include sources in answer\n"
+    "- Max {max_iterations} tool calls\n"
 )
 
 

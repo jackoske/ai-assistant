@@ -222,7 +222,10 @@ Summary:"""
         parts = []
 
         today = date.today().strftime("%B %d, %Y")
-        parts.append(f"You are a helpful AI assistant with access to tools. Today is {today}.")
+        parts.append(
+            f"You are a helpful AI assistant with access to tools. Today is {today}. "
+            f"Your training data only goes up to December 2023, so you MUST use web_search for any events, news, or information after that date."
+        )
 
         if tool_descriptions:
             parts.append(

@@ -197,12 +197,22 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.tui:
-        from src.tui.app import run_tui
+    try:
+        if args.tui:
+            from src.tui.app import run_tui
 
-        asyncio.run(run_tui())
-    else:
-        asyncio.run(main_telegram())
+            asyncio.run(run_tui())
+        else:
+            asyncio.run(main_telegram())
+    except KeyboardInterrupt:
+        print("\nBye!")
+        # Force exit to kill blocked input() threads
+        import os
+        os._exit(0)
+    except asyncio.CancelledError:
+        print("\nTask cancelled.")
+        import os
+        os._exit(0)
 
 
 if __name__ == "__main__":

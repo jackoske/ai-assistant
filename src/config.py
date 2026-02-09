@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     ollama_keep_alive: str = Field(
         default="30m", description="How long Ollama keeps the model loaded (e.g. 5m, 30m, -1 for forever)"
     )
+    ollama_tool_top_k: int = Field(
+        default=2, description="Number of tools to select for Ollama context (semantic search)"
+    )
     claude_api_key: str = Field(default="")
     claude_model: str = Field(default="claude-sonnet-4-20250514")
     openrouter_api_key: str = Field(default="")
@@ -83,7 +86,7 @@ class Settings(BaseSettings):
     react_max_iterations: int = Field(default=5)
     react_timeout_seconds: float = Field(default=90.0)
     react_skip_score: float = Field(
-        default=1.5,
+        default=0.0,
         description="Queries scoring below this bypass ReAct and go straight to chat (0 = always use ReAct)",
     )
 
