@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telegram AI Bot Documentation</title>
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({ startOnLoad: true, theme: 'default' });
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            line-height: 1.6;
+            padding: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+            color: #333;
+        }
+
+        h1 {
+            color: #2c3e50;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 0.5rem;
+            margin-top: 2rem;
+        }
+
+        h2 {
+            color: #34495e;
+            border-bottom: 2px solid #95a5a6;
+            padding-bottom: 0.3rem;
+            margin-top: 1.5rem;
+        }
+
+        h3 {
+            color: #7f8c8d;
+            margin-top: 1.2rem;
+        }
+
+        pre.mermaid {
+            background: #f8f9fa;
+            padding: 1.5rem;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+            margin: 1rem 0;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 1rem 0;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        table,
+        th,
+        td {
+            border: 1px solid #dee2e6;
+        }
+
+        th {
+            background: #3498db;
+            color: white;
+            padding: 0.75rem;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        td {
+            padding: 0.75rem;
+            background: white;
+        }
+
+        tr:nth-child(even) td {
+            background: #f8f9fa;
+        }
+
+        code {
+            background: #f1f3f5;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            color: #e83e8c;
+        }
+
+        pre code {
+            display: block;
+            padding: 1rem;
+            background: #282c34;
+            color: #abb2bf;
+            border-radius: 6px;
+            overflow-x: auto;
+        }
+
+        ul,
+        ol {
+            margin: 0.5rem 0;
+            padding-left: 2rem;
+        }
+
+        li {
+            margin: 0.3rem 0;
+        }
+
+        a {
+            color: #3498db;
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        .toc {
+            background: #ecf0f1;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin: 1rem 0;
+        }
+
+        .toc ol {
+            margin: 0.5rem 0;
+        }
+
+        .highlight {
+            background: #fff3cd;
+            padding: 0.1rem 0.3rem;
+            border-radius: 3px;
+        }
+
+        hr {
+            border: none;
+            border-top: 2px solid #dee2e6;
+            margin: 2rem 0;
+        }
+
+        @media print {
+            body {
+                padding: 1rem;
+            }
+
+            pre.mermaid {
+                page-break-inside: avoid;
+            }
+
+            table {
+                page-break-inside: avoid;
+            }
+
+            h1,
+            h2,
+            h3 {
+                page-break-after: avoid;
+            }
+
+            pre code {
+                page-break-inside: avoid;
+            }
+
+            .toc {
+                page-break-after: always;
+            }
+
+            hr {
+                page-break-after: always;
+            }
+
+            h1 {
+                page-break-before: always;
+            }
+
+            h1:first-of-type {
+                page-break-before: avoid;
+            }
+
+            ul,
+            ol {
+                page-break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>📚 Telegram AI Bot - Complete Documentation</h1>
+    <p>Comprehensive documentation for understanding how the Telegram AI bot works, including system architecture,
+        message flow, LLM routing, and the ReAct agent cycle.</p>
+
+    <div class="toc">
+        <h2>📑 Table of Contents</h2>
+        <h3>Core Architecture</h3>
+        <ol>
+            <li><a href="#system-architecture">System Architecture Overview</a></li>
+            <li><a href="#message-flow">Message Processing Flow</a></li>
+            <li><a href="#llm-routing">LLM Routing Logic</a></li>
+        </ol>
+
+        <h3>Agent System</h3>
+        <ol start="4">
+            <li><a href="#react-cycle">⭐ ReAct Agent Cycle - How It Decides When It's Done</a></li>
+            <li><a href="#tool-selection">Tool Selection</a></li>
+            <li><a href="#orchestrator">Orchestrator Mode</a></li>
+        </ol>
+    </div>
+
+    <h2>🎯 Quick Start Guide</h2>
+    <p><strong>Want to understand how the bot works?</strong></p>
+    <ul>
+        <li>Start with <a href="#system-architecture">System Architecture</a></li>
+        <li>Then read <a href="#message-flow">Message Flow</a></li>
+    </ul>
+
+    <p><strong>Want to understand the ReAct cycle?</strong></p>
+    <ul>
+        <li>Read <a href="#react-cycle">ReAct Cycle</a> - explains when and how the agent decides it's done</li>
+    </ul>
+
+    <h2>🔑 Key Concepts Summary</h2>
+
+    <h3>ReAct Agent</h3>
+    <p>The core autonomous agent that chains tools together:</p>
+    <ul>
+        <li><strong>Text mode:</strong> Uses <code>[TOOL: name]</code> and <code>[ANSWER]</code> tags</li>
+        <li><strong>JSON mode:</strong> Uses structured JSON output for Ollama</li>
+        <li><strong>Exits when:</strong> Final answer detected, max iterations, or timeout</li>
+    </ul>
+
+    <h3>LLM Routing</h3>
+    <p>Smart provider selection based on difficulty:</p>
+    <ul>
+        <li>Score &lt; 3.0 → Ollama (local, fast)</li>
+        <li>Score ≥ 3.0 → Gemini/Claude (cloud, powerful)</li>
+        <li>Automatic fallback chain if providers fail</li>
+    </ul>
+
+    <h3>Tool Selection</h3>
+    <p>Semantic matching for efficient tool use:</p>
+    <ul>
+        <li>Ollama: Top 5 relevant tools (embedding-based)</li>
+        <li>Cloud: All 10 tools available</li>
+    </ul>
+
+    <h3>Orchestrator</h3>
+    <p>Multi-step planning for complex goals:</p>
+    <ul>
+        <li>Cloud model creates plan</li>
+        <li>Each step runs as separate ReAct agent</li>
+        <li>Parallel execution when possible</li>
+        <li>Final synthesis combines results</li>
+    </ul>
+
+    <hr>
+
+    <h1 id="system-architecture">1. System Architecture Overview</h1>
+    <p>This section shows the high-level architecture of the Telegram AI Bot and how all components integrate.</p>
+
+    <h2>Component Diagram</h2>
+    <pre class="mermaid">
+graph TB
+    User["👤 User (Telegram)"]
+    Bot["🤖 Telegram Bot (aiogram)"]
+    Access["🔒 Access Control"]
+    Handlers["📨 Message Handlers"]
+    Orchestrator["🎯 Orchestrator"]
+    ReactAgent["🔄 ReAct Agent"]
+    Router["🧭 LLM Router"]
+    
+    subgraph "LLM Providers"
+        Ollama["💻 Ollama (Local)"]
+        Gemini["☁️ Gemini (Primary)"]
+        OpenRouter["☁️ OpenRouter (Secondary)"]
+        Claude["☁️ Claude (Fallback)"]
+    end
+    
+    subgraph "Tools (10 total)"
+        WebSearch["🔍 Web Search"]
+        WebScrape["📄 Web Scrape"]
+        ShellAgent["⚙️ Shell Agent"]
+        CodeExec["💻 Code Exec"]
+        Project["📁 Project Workspace"]
+        ImageGen["🎨 Image Gen"]
+        TTS["🔊 TTS"]
+        STT["🎤 STT"]
+        Cheat["📚 Cheat.sh"]
+        FileProc["📎 File Processor"]
+    end
+    
+    subgraph "Memory & Storage"
+        DB[(SQLite Database)]
+        ConvMgr["💬 Conversation Manager"]
+        Knowledge["🧠 Knowledge Base"]
+        Preferences["⚙️ Preferences"]
+        Corrections["✏️ Correction Tracker"]
+    end
+    
+    subgraph "Background Services"
+        Scheduler["⏰ Task Scheduler"]
+        Monitor["👁️ Monitor Engine"]
+    end
+    
+    User -->|Message| Bot
+    Bot --> Access
+    Access -->|Authorized| Handlers
+    Handlers -->|Simple Query| ReactAgent
+    Handlers -->|Complex Multi-step| Orchestrator
+    Orchestrator -->|Per Step| ReactAgent
+    ReactAgent --> Router
+    Router -->|Route by Difficulty| Ollama
+    Router --> Gemini
+    Router --> OpenRouter
+    Router --> Claude
+    ReactAgent -->|Execute Tools| WebSearch
+    ReactAgent --> WebScrape
+    ReactAgent --> ShellAgent
+    ReactAgent --> CodeExec
+    ReactAgent --> Project
+    ReactAgent --> ImageGen
+    ReactAgent --> TTS
+    ReactAgent --> STT
+    ReactAgent --> Cheat
+    ReactAgent --> FileProc
+    
+    Handlers --> ConvMgr
+    ConvMgr --> DB
+    ReactAgent --> Knowledge
+    Knowledge --> DB
+    ReactAgent --> Preferences
+    Preferences --> DB
+    ReactAgent --> Corrections
+    Corrections --> DB
+    
+    Scheduler --> DB
+    Monitor --> DB
+    Scheduler -->|Send Reminder| Bot
+    Monitor -->|Send Alert| Bot
+</pre>
+
+    <h2>Component Summary</h2>
+    <table>
+        <tr>
+            <th>Component</th>
+            <th>Purpose</th>
+            <th>Technology</th>
+        </tr>
+        <tr>
+            <td><strong>Telegram Bot</strong></td>
+            <td>User interface</td>
+            <td>aiogram (async)</td>
+        </tr>
+        <tr>
+            <td><strong>Access Control</strong></td>
+            <td>Allowlist security</td>
+            <td>SQLite + middleware</td>
+        </tr>
+        <tr>
+            <td><strong>LLM Router</strong></td>
+            <td>Smart provider selection</td>
+            <td>Difficulty scoring + fallback chain</td>
+        </tr>
+        <tr>
+            <td><strong>ReAct Agent</strong></td>
+            <td>Autonomous tool chaining</td>
+            <td>Text/JSON parsing</td>
+        </tr>
+        <tr>
+            <td><strong>Orchestrator</strong></td>
+            <td>Multi-step planning</td>
+            <td>Cloud model planning + sub-agents</td>
+        </tr>
+        <tr>
+            <td><strong>Tool Registry</strong></td>
+            <td>Tool management</td>
+            <td>Semantic selection (embeddings)</td>
+        </tr>
+        <tr>
+            <td><strong>Memory System</strong></td>
+            <td>Long-term storage</td>
+            <td>SQLite + embeddings</td>
+        </tr>
+        <tr>
+            <td><strong>Scheduler</strong></td>
+            <td>Background tasks</td>
+            <td>APScheduler</td>
+        </tr>
+        <tr>
+            <td><strong>Monitor</strong></td>
+            <td>RSS/URL/journal tracking</td>
+            <td>Polling + diffing</td>
+        </tr>
+        <tr>
+            <td><strong>Sandbox</strong></td>
+            <td>Code execution</td>
+            <td>Bubblewrap (bwrap)</td>
+        </tr>
+    </table>
+
+    <hr>
+
+    <h1 id="message-flow">2. Message Processing Flow</h1>
+    <p>This section shows how messages flow through the system from user input to final response.</p>
+
+    <h2>High-Level Flow</h2>
+    <pre class="mermaid">
+flowchart TD
+    Start["📱 User sends message"]
+    Access{"🔒 User in allowlist?"}
+    Reject["❌ Reject message"]
+    Commands{"Is /command?"}
+    ToolCmd["Execute tool command directly"]
+    Difficulty["📊 Score difficulty"]
+    Route{"Multi-step needed?"}
+    Orchestrator["🎯 Orchestrator Mode"]
+    ReactAgent["🔄 ReAct Agent Mode"]
+    SaveConv["💾 Save to conversation history"]
+    ExtractFacts["🧠 Extract facts (background)"]
+    Response["📤 Send response to user"]
+    
+    Start --> Access
+    Access -->|No| Reject
+    Access -->|Yes| Commands
+    Commands -->|Yes| ToolCmd
+    ToolCmd --> SaveConv
+    Commands -->|No| Difficulty
+    Difficulty --> Route
+    Route -->|Yes - Complex goal| Orchestrator
+    Route -->|No - Single query| ReactAgent
+    Orchestrator --> SaveConv
+    ReactAgent --> SaveConv
+    SaveConv --> ExtractFacts
+    SaveConv --> Response
+    ExtractFacts -.->|Async| DB[(Database)]
+</pre>
+
+    <h2>Sequence Diagram</h2>
+    <pre class="mermaid">
+sequenceDiagram
+    participant U as User
+    participant B as Bot
+    participant A as Access Control
+    participant H as Handler
+    participant R as ReAct Agent
+    participant LLM as LLM Router
+    participant T as Tool
+    participant DB as Database
+    
+    U->>B: Send message
+    B->>A: Check authorization
+    A->>H: Authorized ✓
+    H->>DB: Load conversation history
+    H->>R: Create ReAct agent
+    R->>LLM: Route request
+    LLM->>LLM: Score difficulty
+    LLM-->>R: Provider selected
+    
+    loop ReAct Cycle
+        R->>LLM: Call LLM
+        LLM-->>R: Response
+        R->>R: Parse output
+        alt Tool call
+            R->>T: Execute tool
+            T-->>R: Tool result
+            R->>R: Append to messages
+        else Final answer
+            R->>R: Exit loop
+        end
+    end
+    
+    R-->>H: AgentResult
+    H->>DB: Save conversation
+    H->>DB: Extract facts (async)
+    H->>B: Format response
+    B->>U: Send message
+</pre>
+
+    <h2>Processing Steps</h2>
+    <ol>
+        <li><strong>Access Control:</strong> Check if user is in allowlist</li>
+        <li><strong>Command Detection:</strong> Check for <code>/command</code> patterns</li>
+        <li><strong>Difficulty Scoring:</strong> Analyze query complexity</li>
+        <li><strong>Mode Selection:</strong> Choose Orchestrator (multi-step) or ReAct (single)</li>
+        <li><strong>Agent Execution:</strong> Run autonomous tool chaining</li>
+        <li><strong>Persistence:</strong> Save conversation and extract facts</li>
+        <li><strong>Response:</strong> Send formatted message to user</li>
+    </ol>
+
+    <hr>
+
+    <h1 id="llm-routing">3. LLM Routing Logic</h1>
+    <p>This section explains how the system intelligently routes requests to different LLM providers based on difficulty
+        and availability.</p>
+
+    <h2>Routing Decision Flow</h2>
+    <pre class="mermaid">
+flowchart TD
+    Start["🎯 Route LLM Request"]
+    DefaultCheck{"Default provider set?"}
+    UseDefault["Use configured default"]
+    CalcScore["📊 Calculate difficulty score"]
+    ScoreCheck{"Score < 3.0 (simple)?"}
+    OllamaHealth{"Ollama available?"}
+    UseOllama["💻 Use Ollama (Local)"]
+    GeminiCheck{"Gemini configured?"}
+    UseGemini["☁️ Use Gemini (Primary)"]
+    OpenRouterCheck{"OpenRouter configured?"}
+    UseOpenRouter["☁️ Use OpenRouter (Secondary)"]
+    ClaudeCheck{"Claude configured?"}
+    UseClaude["☁️ Use Claude (Fallback)"]
+    FallbackOllama{"Try Ollama anyway?"}
+    Error["❌ No providers available"]
+    Execute["🚀 Execute with provider"]
+    Failed{"Request failed?"}
+    Fallback["Try next in fallback chain"]
+    Success["✅ Return response"]
+    
+    Start --> DefaultCheck
+    DefaultCheck -->|Yes| UseDefault
+    DefaultCheck -->|No - auto routing| CalcScore
+    CalcScore --> ScoreCheck
+    ScoreCheck -->|Yes| OllamaHealth
+    OllamaHealth -->|Yes| UseOllama
+    OllamaHealth -->|No| GeminiCheck
+    ScoreCheck -->|No - complex| GeminiCheck
+    GeminiCheck -->|Yes| UseGemini
+    GeminiCheck -->|No| OpenRouterCheck
+    OpenRouterCheck -->|Yes| UseOpenRouter
+    OpenRouterCheck -->|No| ClaudeCheck
+    ClaudeCheck -->|Yes| UseClaude
+    ClaudeCheck -->|No| FallbackOllama
+    FallbackOllama -->|Yes| UseOllama
+    FallbackOllama -->|No| Error
+    
+    UseDefault --> Execute
+    UseOllama --> Execute
+    UseGemini --> Execute
+    UseOpenRouter --> Execute
+    UseClaude --> Execute
+    
+    Execute --> Failed
+    Failed -->|Yes| Fallback
+    Fallback --> Execute
+    Failed -->|No| Success
+    
+    style UseOllama fill:#90EE90
+    style UseGemini fill:#87CEEB
+    style UseOpenRouter fill:#DDA0DD
+    style UseClaude fill:#FFB6C1
+</pre>
+
+    <h2>Provider Tiers</h2>
+    <table>
+        <tr>
+            <th>Tier</th>
+            <th>Provider</th>
+            <th>When Used</th>
+            <th>Characteristics</th>
+        </tr>
+        <tr>
+            <td><strong>Local</strong></td>
+            <td>Ollama</td>
+            <td>Score &lt; 3.0</td>
+            <td>Fast, free, local (Llama 3.2 3B)</td>
+        </tr>
+        <tr>
+            <td><strong>Primary</strong></td>
+            <td>Gemini</td>
+            <td>Score ≥ 3.0 or Ollama unavailable</td>
+            <td>Default cloud, good balance</td>
+        </tr>
+        <tr>
+            <td><strong>Secondary</strong></td>
+            <td>OpenRouter</td>
+            <td>Gemini not configured</td>
+            <td>Backup cloud option</td>
+        </tr>
+        <tr>
+            <td><strong>Fallback</strong></td>
+            <td>Claude</td>
+            <td>High complexity or all others failed</td>
+            <td>Premium quality</td>
+        </tr>
+    </table>
+
+    <h2>Difficulty Scoring</h2>
+    <p>Queries are scored based on:</p>
+    <ul>
+        <li><strong>Keywords:</strong> Technical terms, code patterns</li>
+        <li><strong>Code Complexity:</strong> AST analysis if code present</li>
+        <li><strong>Context Size:</strong> Length of conversation history</li>
+        <li><strong>Query Type:</strong> Question vs. command vs. multi-step</li>
+    </ul>
+
+    <p><strong>Thresholds</strong> (configurable in <code>.env</code>):</p>
+    <ul>
+        <li><code>&lt; 3.0</code> = Simple → Ollama</li>
+        <li><code>≥ 3.0</code> = Medium → Gemini</li>
+        <li><code>≥ 4.0</code> = Complex → Claude (if configured)</li>
+    </ul>
+
+    <h2>Fallback Chain</h2>
+    <p>If a provider fails, the system automatically tries the next in the chain:</p>
+    <ol>
+        <li><strong>Ollama fails</strong> → Gemini → OpenRouter → Claude</li>
+        <li><strong>Gemini fails</strong> → OpenRouter → Claude → Ollama</li>
+        <li><strong>OpenRouter fails</strong> → Claude → Ollama</li>
+        <li><strong>Claude fails</strong> → Ollama</li>
+    </ol>
+    <p>This ensures maximum availability and reliability.</p>
+
+    <hr>
+
+    <h1 id="react-cycle">4. ⭐ ReAct Agent Cycle</h1>
+    <p class="highlight">This section explains the ReAct (Reasoning + Acting) agent loop and <strong>how it decides when
+            it's done</strong>.</p>
+
+    <h2>Complete ReAct Flow</h2>
+    <pre class="mermaid">
+flowchart TD
+    Start["🔄 Start ReAct Agent"]
+    PreparePrompt["📝 Build ReAct system prompt"]
+    OllamaTarget{"Target is Ollama?"}
+    SelectTools["🎯 Semantic tool selection (top-k)"]
+    AllTools["📋 Use all tools"]
+    TrimContext["✂️ Trim context for Ollama window"]
+    JSONMode{"Use JSON mode?"}
+    BuildJSON["🔧 Build JSON schema kwargs"]
+    BuildText["📄 Build text mode prompt"]
+    
+    LoopStart["🔁 Iteration loop (max iterations)"]
+    CallLLM["🤖 Call LLM via router"]
+    ParseOutput["🔍 Parse LLM output"]
+    
+    CheckType{"Output type?"}
+    ToolCall["🔧 Tool call detected"]
+    FinalAnswer["✅ Final answer detected"]
+    Invalid["❌ Invalid output"]
+    
+    ExecuteTool["⚙️ Execute tool"]
+    AppendResult["➕ Append tool result to messages"]
+    CheckIterations{"Max iterations reached?"}
+    ForceFinal["⚠️ Force final answer request"]
+    
+    JSONFail{"JSON mode active?"}
+    CountFails["📊 Increment parse failure count"]
+    FailCheck{"Failures >= 2?"}
+    FallbackText["🔄 Fallback to text mode"]
+    ErrorMsg["💬 Send error message to LLM"]
+    
+    Return["📤 Return AgentResult"]
+    
+    Start --> PreparePrompt
+    PreparePrompt --> OllamaTarget
+    OllamaTarget -->|Yes| SelectTools
+    OllamaTarget -->|No - Cloud| AllTools
+    SelectTools --> TrimContext
+    AllTools --> JSONMode
+    TrimContext --> JSONMode
+    JSONMode -->|Yes - Ollama| BuildJSON
+    JSONMode -->|No| BuildText
+    BuildJSON --> LoopStart
+    BuildText --> LoopStart
+    
+    LoopStart --> CallLLM
+    CallLLM --> ParseOutput
+    ParseOutput --> CheckType
+    
+    CheckType -->|Tool call| ToolCall
+    CheckType -->|Final answer| FinalAnswer
+    CheckType -->|Invalid| Invalid
+    
+    ToolCall --> ExecuteTool
+    ExecuteTool --> AppendResult
+    AppendResult --> CheckIterations
+    
+    CheckIterations -->|No| LoopStart
+    CheckIterations -->|Yes| ForceFinal
+    ForceFinal --> CallLLM
+    
+    FinalAnswer --> Return
+    
+    Invalid --> JSONFail
+    JSONFail -->|Yes| CountFails
+    JSONFail -->|No - Text mode| Return
+    CountFails --> FailCheck
+    FailCheck -->|Yes| FallbackText
+    FailCheck -->|No| ErrorMsg
+    FallbackText --> ErrorMsg
+    ErrorMsg --> LoopStart
+    
+    style ToolCall fill:#FFD700
+    style FinalAnswer fill:#90EE90
+    style Invalid fill:#FF6B6B
+    style FallbackText fill:#FFA500
+</pre>
+
+    <h2>Decision Logic: When is the ReAct Cycle Done?</h2>
+    <pre class="mermaid">
+flowchart TD
+    LLMOutput["🤖 LLM generates output"]
+    Parse["🔍 Parse output"]
+    
+    CheckAnswer{"Contains [ANSWER] tag?"}
+    CheckTool{"Contains [TOOL: name] tag?"}
+    CheckJSON{"JSON mode active?"}
+    
+    ParseJSON["Parse JSON"]
+    JSONValid{"Valid JSON?"}
+    HasAnswer{"Has 'answer' key?"}
+    HasTool{"Has 'tool' key?"}
+    
+    ToolPriority{"Both tool & answer?"}
+    ExecuteTool["⚙️ Execute tool (priority)"]
+    ReturnAnswer["✅ DONE - Return final answer"]
+    Continue["🔄 Continue loop"]
+    ParseError["❌ Parse error"]
+    
+    LLMOutput --> Parse
+    Parse --> CheckJSON
+    
+    CheckJSON -->|No - Text mode| CheckTool
+    CheckJSON -->|Yes| ParseJSON
+    
+    ParseJSON --> JSONValid
+    JSONValid -->|No| ParseError
+    JSONValid -->|Yes| HasTool
+    
+    HasTool -->|Yes| HasAnswer
+    HasTool -->|No| HasAnswer
+    
+    HasAnswer -->|Yes & no tool| ReturnAnswer
+    HasAnswer -->|Yes & has tool| ToolPriority
+    HasAnswer -->|No & has tool| ExecuteTool
+    HasAnswer -->|No & no tool| ParseError
+    
+    ToolPriority --> ExecuteTool
+    
+    CheckTool -->|Yes| CheckAnswer
+    CheckTool -->|No| CheckAnswer
+    
+    CheckAnswer -->|Yes & no tool| ReturnAnswer
+    CheckAnswer -->|Yes & has tool| ExecuteTool
+    CheckAnswer -->|No & has tool| ExecuteTool
+    CheckAnswer -->|No & no tool| Continue
+    
+    ExecuteTool --> Continue
+    ParseError --> Continue
+    
+    style ReturnAnswer fill:#90EE90,stroke:#2E7D32,stroke-width:3px
+    style ExecuteTool fill:#FFD700,stroke:#F57C00,stroke-width:2px
+    style Continue fill:#87CEEB,stroke:#1976D2,stroke-width:2px
+    style ParseError fill:#FF6B6B,stroke:#C62828,stroke-width:2px
+</pre>
+
+    <h2>How the Agent Decides It's Done</h2>
+    <p>The ReAct agent exits the loop and returns a final answer when:</p>
+
+    <h3>✅ Final Answer Detected</h3>
+    <p><strong>Text Mode:</strong></p>
+    <pre><code>[ANSWER] Here is the final response to your question...</code></pre>
+
+    <p><strong>JSON Mode:</strong></p>
+    <pre><code>{"answer": "Here is the final response to your question..."}</code></pre>
+
+    <h3>🔧 Tool Call Priority</h3>
+    <p>If the LLM outputs <strong>both</strong> a tool call and an answer:</p>
+    <ul>
+        <li><strong>Tool executes first</strong> (small models like Llama 3.2 3B often guess the answer while requesting
+            a tool)</li>
+        <li>Loop continues with tool result</li>
+        <li>LLM gets another chance to answer with real data</li>
+    </ul>
+
+    <h3>⚠️ Forced Completion</h3>
+    <p><strong>Max iterations reached</strong> (default: 5):</p>
+    <ul>
+        <li>Agent sends: "You've used all available tool calls. Please provide your final answer now using [ANSWER]."
+        </li>
+        <li>LLM must respond with final answer</li>
+        <li>Prevents infinite loops</li>
+    </ul>
+
+    <p><strong>Timeout</strong> (default: 60 seconds):</p>
+    <ul>
+        <li>Returns partial results if available</li>
+        <li>Otherwise returns timeout message</li>
+    </ul>
+
+    <h3>🔄 Fallback Logic</h3>
+    <p><strong>JSON parse failures ≥ 2:</strong></p>
+    <ul>
+        <li>Switches from JSON mode to text mode</li>
+        <li>Rebuilds prompt for text-based parsing</li>
+        <li>Continues loop in text mode</li>
+    </ul>
+
+    <h2>Output Formats</h2>
+    <h3>Text Mode (Cloud models)</h3>
+    <pre><code>Let me search for that information.
+
+[TOOL: web_search] latest AI news
+
+[After receiving tool result...]
+
+[ANSWER] Based on the search results, here are the latest AI developments...</code></pre>
+
+    <h3>JSON Mode (Ollama)</h3>
+    <pre><code>{
+  "thought": "I need to search for this information",
+  "tool": "web_search",
+  "argument": "latest AI news"
+}</code></pre>
+
+    <p>Then after tool result:</p>
+    <pre><code>{
+  "thought": "I now have the information needed",
+  "answer": "Based on the search results, here are the latest AI developments..."
+}</code></pre>
+
+    <h2>Configuration</h2>
+    <table>
+        <tr>
+            <th>Setting</th>
+            <th>Default</th>
+            <th>Description</th>
+        </tr>
+        <tr>
+            <td><code>REACT_MAX_ITERATIONS</code></td>
+            <td>5</td>
+            <td>Max tool calls before forcing answer</td>
+        </tr>
+        <tr>
+            <td><code>REACT_TIMEOUT_SECONDS</code></td>
+            <td>60</td>
+            <td>Max time for entire ReAct loop</td>
+        </tr>
+        <tr>
+            <td><code>OLLAMA_USE_JSON_MODE</code></td>
+            <td>true</td>
+            <td>Use JSON for Ollama (more reliable)</td>
+        </tr>
+        <tr>
+            <td><code>OLLAMA_TOOL_TOP_K</code></td>
+            <td>5</td>
+            <td>Number of tools to select for Ollama</td>
+        </tr>
+    </table>
+
+    <hr>
+
+    <h1 id="tool-selection">5. Tool Selection</h1>
+    <p>This section explains how the bot intelligently selects which tools to make available to the LLM.</p>
+
+    <h2>Semantic Tool Selection Flow</h2>
+    <pre class="mermaid">
+flowchart LR
+    Query["📝 User query"]
+    Embed["🔢 Embed query"]
+    Compare["📊 Cosine similarity with tool embeddings"]
+    Rank["📈 Rank tools by score"]
+    Filter["🎯 Select top-k (default: 5)"]
+    Threshold{"Score >= 0.3?"}
+    Selected["✅ Selected tools"]
+    Fallback["📋 Use all tools"]
+    
+    Query --> Embed
+    Embed --> Compare
+    Compare --> Rank
+    Rank --> Filter
+    Filter --> Threshold
+    Threshold -->|Yes| Selected
+    Threshold -->|No| Fallback
+    
+    style Selected fill:#90EE90
+    style Fallback fill:#FFD700
+</pre>
+
+    <h2>Why Tool Selection Matters</h2>
+    <p><strong>For Ollama (local model):</strong></p>
+    <ul>
+        <li>Limited context window (8K tokens default)</li>
+        <li>Smaller model (Llama 3.2 3B)</li>
+        <li>Benefits from focused, relevant tools only</li>
+        <li>Reduces prompt size and improves accuracy</li>
+    </ul>
+
+    <p><strong>For Cloud models:</strong></p>
+    <ul>
+        <li>Large context windows (100K+ tokens)</li>
+        <li>Can handle all 10 tools in prompt</li>
+        <li>No selection needed</li>
+    </ul>
+
+    <h2>How It Works</h2>
+    <h3>1. Pre-compute Tool Embeddings</h3>
+    <p>At startup, each tool's description is embedded:</p>
+    <pre><code># Tool description format
+text = f"{tool.name}: {tool.description}"
+if tool.triggers:
+    text += f" (keywords: {', '.join(tool.triggers)})"
+
+# Example
+"web_search: Search the web using DuckDuckGo (keywords: search, find, look up)"</code></pre>
+
+    <h3>2. Embed User Query</h3>
+    <pre><code>query_embedding = await ollama.embed("What's the weather in Paris?")</code></pre>
+
+    <h3>3. Calculate Similarity</h3>
+    <p>Cosine similarity between query and each tool:</p>
+    <pre><code>score = cosine_similarity(query_embedding, tool.embedding)</code></pre>
+
+    <h3>4. Select Top-K</h3>
+    <p>Default: top 5 tools with score ≥ 0.3</p>
+    <p><strong>Example:</strong></p>
+    <ul>
+        <li>Query: "search for latest AI news"</li>
+        <li>Selected: <code>web_search</code> (0.85), <code>web_scrape</code> (0.42), <code>cheat</code> (0.35)</li>
+    </ul>
+
+    <h2>Available Tools</h2>
+    <table>
+        <tr>
+            <th>Tool</th>
+            <th>Description</th>
+            <th>Triggers</th>
+        </tr>
+        <tr>
+            <td><code>web_search</code></td>
+            <td>Search the web using DuckDuckGo</td>
+            <td>search, find, look up</td>
+        </tr>
+        <tr>
+            <td><code>web_scrape</code></td>
+            <td>Scrape and extract text from a URL</td>
+            <td>scrape, fetch, read url</td>
+        </tr>
+        <tr>
+            <td><code>shell_agent</code></td>
+            <td>Execute shell commands safely</td>
+            <td>run command, execute, bash</td>
+        </tr>
+        <tr>
+            <td><code>code_exec</code></td>
+            <td>Execute Python/JavaScript code</td>
+            <td>run code, execute code</td>
+        </tr>
+        <tr>
+            <td><code>project</code></td>
+            <td>Manage project workspaces</td>
+            <td>project, workspace, files</td>
+        </tr>
+        <tr>
+            <td><code>image_gen</code></td>
+            <td>Generate images with Gemini</td>
+            <td>generate image, create image</td>
+        </tr>
+        <tr>
+            <td><code>tts</code></td>
+            <td>Text-to-speech</td>
+            <td>speak, voice, audio</td>
+        </tr>
+        <tr>
+            <td><code>stt</code></td>
+            <td>Speech-to-text</td>
+            <td>transcribe, listen</td>
+        </tr>
+        <tr>
+            <td><code>cheat</code></td>
+            <td>Get command cheat sheets</td>
+            <td>cheat sheet, how to</td>
+        </tr>
+        <tr>
+            <td><code>file_processor</code></td>
+            <td>Process files (OCR, analysis)</td>
+            <td>analyze file, read file</td>
+        </tr>
+    </table>
+
+    <h2>Benefits</h2>
+    <ul>
+        <li>✅ <strong>Reduced prompt size</strong> for Ollama</li>
+        <li>✅ <strong>Improved accuracy</strong> with focused tools</li>
+        <li>✅ <strong>Faster inference</strong> with smaller prompts</li>
+        <li>✅ <strong>Better tool selection</strong> based on semantic meaning, not just keywords</li>
+    </ul>
+
+    <hr>
+
+    <h1 id="orchestrator">6. Orchestrator Mode</h1>
+    <p>This section explains the multi-step orchestrator for handling complex, multi-part goals.</p>
+
+    <h2>Orchestrator Flow</h2>
+    <pre class="mermaid">
+flowchart TD
+    Start["🎯 Complex multi-step goal"]
+    Plan["☁️ Cloud model creates plan"]
+    ParseSteps["📋 Parse JSON steps"]
+    
+    CheckDeps{"Step has dependencies?"}
+    WaitDeps["⏳ Wait for dependencies"]
+    ScoreStep["📊 Score step difficulty"]
+    CreateAgent["🔄 Create ReAct agent for step"]
+    ExecuteStep["⚙️ Execute step"]
+    SaveResult["💾 Save step result"]
+    
+    MoreSteps{"More steps?"}
+    Synthesize["☁️ Cloud model synthesizes results"]
+    Return["📤 Return final answer"]
+    
+    Start --> Plan
+    Plan --> ParseSteps
+    ParseSteps --> CheckDeps
+    CheckDeps -->|Yes| WaitDeps
+    CheckDeps -->|No| ScoreStep
+    WaitDeps --> ScoreStep
+    ScoreStep --> CreateAgent
+    CreateAgent --> ExecuteStep
+    ExecuteStep --> SaveResult
+    SaveResult --> MoreSteps
+    MoreSteps -->|Yes| CheckDeps
+    MoreSteps -->|No| Synthesize
+    Synthesize --> Return
+    
+    style Plan fill:#87CEEB
+    style ExecuteStep fill:#FFD700
+    style Synthesize fill:#90EE90
+</pre>
+
+    <h2>Three-Phase Process</h2>
+
+    <h3>1️⃣ Planning Phase</h3>
+    <p><strong>Cloud model</strong> (Gemini/Claude) creates a structured plan:</p>
+    <pre><code>{
+  "steps": [
+    {
+      "number": 1,
+      "description": "Search for latest Python web frameworks",
+      "complexity": "simple",
+      "depends_on": []
+    },
+    {
+      "number": 2,
+      "description": "Compare features and performance",
+      "complexity": "medium",
+      "depends_on": [1]
+    },
+    {
+      "number": 3,
+      "description": "Write summary report",
+      "complexity": "simple",
+      "depends_on": [1, 2]
+    }
+  ]
+}</code></pre>
+
+    <h3>2️⃣ Execution Phase</h3>
+    <p>Each step runs as a <strong>separate ReAct agent</strong>:</p>
+    <ul>
+        <li>Difficulty-based routing (Ollama for simple, cloud for complex)</li>
+        <li>Full tool access</li>
+        <li>Results passed to dependent steps</li>
+    </ul>
+
+    <p><strong>Parallel execution</strong> when possible:</p>
+    <ul>
+        <li>Steps with no dependencies run concurrently</li>
+        <li>Steps wait for dependencies to complete</li>
+    </ul>
+
+    <h3>3️⃣ Synthesis Phase</h3>
+    <p><strong>Cloud model</strong> combines all results:</p>
+    <ul>
+        <li>Reviews original goal</li>
+        <li>Reads all step results</li>
+        <li>Creates cohesive final answer</li>
+    </ul>
+
+    <h2>When Orchestrator is Used</h2>
+    <p>The orchestrator activates for:</p>
+    <ul>
+        <li>Multi-part questions</li>
+        <li>Research tasks requiring multiple sources</li>
+        <li>Complex workflows (build → test → deploy)</li>
+        <li>Tasks explicitly requesting a plan</li>
+    </ul>
+
+    <p><strong>Example triggers:</strong></p>
+    <ul>
+        <li>"Research X and create a comparison report"</li>
+        <li>"Build a web app with Y features and test it"</li>
+        <li>"Find information about X, Y, and Z, then summarize"</li>
+    </ul>
+
+    <h2>Example: Research Task</h2>
+    <p><strong>User:</strong> "Research the top 3 Python web frameworks and compare them"</p>
+
+    <p><strong>Plan:</strong></p>
+    <ol>
+        <li>Search for top Python web frameworks (simple → Ollama)</li>
+        <li>Scrape documentation for each (simple → Ollama)</li>
+        <li>Compare features and performance (medium → Gemini)</li>
+        <li>Write summary report (simple → Ollama)</li>
+    </ol>
+
+    <p><strong>Execution:</strong></p>
+    <ul>
+        <li>Steps 1-2 run in parallel</li>
+        <li>Step 3 waits for 1-2</li>
+        <li>Step 4 waits for 3</li>
+    </ul>
+
+    <p><strong>Synthesis:</strong></p>
+    <ul>
+        <li>Gemini combines all findings</li>
+        <li>Creates structured comparison</li>
+        <li>Returns final report</li>
+    </ul>
+
+    <h2>Configuration</h2>
+    <table>
+        <tr>
+            <th>Setting</th>
+            <th>Default</th>
+            <th>Description</th>
+        </tr>
+        <tr>
+            <td><code>ORCHESTRATOR_MAX_STEPS</code></td>
+            <td>10</td>
+            <td>Max steps in a plan</td>
+        </tr>
+        <tr>
+            <td><code>ORCHESTRATOR_TIMEOUT</code></td>
+            <td>300s</td>
+            <td>Max time for entire orchestration</td>
+        </tr>
+    </table>
+
+    <h2>Benefits</h2>
+    <ul>
+        <li>✅ <strong>Handles complex multi-step tasks</strong></li>
+        <li>✅ <strong>Parallel execution</strong> for independent steps</li>
+        <li>✅ <strong>Difficulty-based routing</strong> per step</li>
+        <li>✅ <strong>Dependency management</strong> ensures correct order</li>
+        <li>✅ <strong>Cloud model planning</strong> for high-quality decomposition</li>
+    </ul>
+
+    <hr>
+
+    <h2>📄 How to Convert to PDF</h2>
+    <ol>
+        <li>Open this HTML file in your web browser</li>
+        <li>Press <code>Ctrl+P</code> (Windows/Linux) or <code>Cmd+P</code> (Mac)</li>
+        <li>Select "Save as PDF" as the destination</li>
+        <li>Click "Save"</li>
+    </ol>
+
+    <p><em>All Mermaid diagrams will be rendered and included in the PDF!</em></p>
+
+    <hr>
+
+    <footer
+        style="text-align: center; color: #7f8c8d; margin-top: 3rem; padding: 2rem 0; border-top: 2px solid #dee2e6;">
+        <p><strong>Telegram AI Bot Documentation</strong></p>
+        <p>Generated: 2026-02-09</p>
+        <p>For more information, see the <a href="../README.md">main README</a></p>
+    </footer>
+
+</body>
+
+</html>

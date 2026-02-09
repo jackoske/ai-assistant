@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 

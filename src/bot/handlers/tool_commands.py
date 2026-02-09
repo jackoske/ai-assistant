@@ -97,18 +97,11 @@ async def cmd_scrape(message: Message) -> None:
 
 
 @router.message(Command("agent"))
-async def cmd_agent(message: Message) -> None:
-    """Handle /agent <command> — run a shell command."""
-    tg_user = message.from_user
-    if not tg_user:
+async def cmd_agent(message: Message, is_admin: bool = False) -> None:
+    """Handle /agent <command> — run a shell command (admin only)."""
+    if not is_admin:
+        await message.answer("This command is admin-only for security reasons.")
         return
-
-    # Shell agent is admin-only for security
-    from src.bot.access_control import AccessControlManager
-    access_manager: AccessControlManager | None = message.bot.get(
-        "access_manager", None
-    ) if hasattr(message.bot, "get") else None
-
     await _run_tool("shell_agent", _extract_args(message), message)
 
 

@@ -152,7 +152,7 @@ class ReactAgent:
         # Select relevant tools (embedding-based for Ollama, all for cloud)
         if ollama_target and self.embed_fn:
             selected_tools = await self.tool_registry.select_tools(
-                user_message, self.embed_fn, top_k=4
+                user_message, self.embed_fn, top_k=settings.ollama_tool_top_k
             )
             if selected_tools:
                 logger.info(
@@ -242,15 +242,10 @@ class ReactAgent:
             # Parse the response
             parsed = parse_llm_output(response.content)
 
-            if parsed.is_final:
-                return AgentResult(
-                    answer=parsed.answer or response.content,
-                    iterations=iteration + 1,
-                    tool_calls=tool_calls_log,
-                    llm_response=response,
-                    routing_decision=decision,
-                )
-
+            # Check tool_call BEFORE answer — small models (3.2 3B) often emit
+            # both simultaneously, guessing the answer while requesting a tool.
+            # Executing the tool first is always safe: the model will answer
+            # properly once it sees real tool results.
             if parsed.is_tool_call:
                 tool_call = parsed.tool_call
                 assert tool_call is not None
@@ -276,8 +271,16 @@ class ReactAgent:
                 working_messages.append(
                     Message(role="user", content=f"[TOOL RESULT: {tool_call.name}]\n{result}")
                 )
+            elif parsed.is_final:
+                return AgentResult(
+                    answer=parsed.answer or response.content,
+                    iterations=iteration + 1,
+                    tool_calls=tool_calls_log,
+                    llm_response=response,
+                    routing_decision=decision,
+                )
             else:
-                # No tool call and no [ANSWER] tag
+                # No tool call and no answer
 
                 if use_json_mode:
                     parse_failures += 1
